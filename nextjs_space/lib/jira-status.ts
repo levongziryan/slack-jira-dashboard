@@ -120,9 +120,14 @@ export async function buildStatus(userId: string, key: string, opts: { sinceIso?
   let remote: any[] = [];
   try { remote = await jiraFetch(`/rest/api/2/issue/${encodeURIComponent(key)}/remotelink`, userId); } catch {}
 
-  const comments: { date: string; author: string; body: string }[] = (f.comment?.comments ?? []).map((c: any) => ({
-    date: c.updated || c.created, author: c.author?.displayName ?? '', body: c.body ?? '',
+  const comments: { date: string; author: string; login: string; body: string }[] = (f.comment?.comments ?? []).map((c: any) => ({
+    date: c.updated || c.created, author: c.author?.displayName ?? '', login: c.author?.name || c.author?.key || c.author?.accountId || '', body: c.body ?? '',
   }));
+  // Владелец токена Jira: его последний комментарий служит основой статуса.
+  let me: any = null;
+  try { me = await jiraFetch('/rest/api/2/myself', userId); } catch {}
+  const myLogins = [me?.name, me?.key, me?.accountId].filter(Boolean);
+  const isMine = (c: { author: string; login: string }) => (myLogins.length ? myLogins.includes(c.login) : !!me?.displayName && c.author === me.displayName);
   const sinceIso = opts.sinceIso || new Date(Date.now() - 14 * 86400000).toISOString();
   const isNew = (iso: string) => !!iso && new Date(iso) >= new Date(sinceIso);
 
@@ -209,11 +214,12 @@ export async function buildStatus(userId: string, key: string, opts: { sinceIso?
   const people = [...new Set<string>([f.assignee?.displayName, f.reporter?.displayName, ...comments.map((c) => c.author)].filter(Boolean))];
   const today = minskPeriod().todayRu;
 
-  // Основа статуса: последний комментарий задачи (обычно прошлый недельный статус).
+  // Основа статуса: последний комментарий владельца токена (прошлый недельный статус).
   // Остальные комментарии берутся только за 7 дней до даты генерации.
   const weekAgo = Date.now() - 7 * 86400000;
-  const baseComment = comments[comments.length - 1];
-  const weekComments = comments.slice(0, -1).filter((c) => c.date && new Date(c.date).getTime() >= weekAgo).slice(-25);
+  const baseIdx = comments.map(isMine).lastIndexOf(true);
+  const baseComment = baseIdx >= 0 ? comments[baseIdx] : undefined;
+  const weekComments = comments.filter((c, i) => i !== baseIdx && c.date && new Date(c.date).getTime() >= weekAgo).slice(-25);
   const fmtComment = (c: { date: string; author: string; body: string }, max: number) => `[${c.date?.slice(0, 10)} ${c.author}] ${headTail(c.body, max)}`;
 
   const artifactText = artifacts.slice(0, 30)
@@ -224,7 +230,7 @@ export async function buildStatus(userId: string, key: string, opts: { sinceIso?
 
 ПРАВИЛА:
 1. 2-4 предложения утвердительным языком от первого лица множественного числа: "Запросили...", "Получили...", "Согласовали...", "Подготовили...". Если действие совершил сам автор (Левон Гзирян), пиши от первого лица единственного числа ("я").
-2. Только факты из данных ниже: без догадок, без причин и мотивов, которых там нет. Основа статуса: базовый комментарий (последний комментарий задачи, обычно прошлый недельный статус). Продолжай его линию и опиши, что изменилось за последние 7 дней по комментариям, изменениям и тредам: что произошло и чего ждём. Если за неделю есть ответ или решение, обязательно отрази его. "Новых данных нет" пиши только если за неделю в комментариях, изменениях и тредах нет ничего по существу.
+2. Только факты из данных ниже: без догадок, без причин и мотивов, которых там нет. Основа статуса: базовый комментарий (последний комментарий ${me?.displayName || "автора статуса"}, обычно прошлый недельный статус). Продолжай его линию и опиши, что изменилось за последние 7 дней по комментариям, изменениям и тредам: что произошло и чего ждём. Если за неделю есть ответ или решение, обязательно отрази его. "Новых данных нет" пиши только если за неделю в комментариях, изменениях и тредах нет ничего по существу.
 3. Отрази появившиеся артефакты (документы, файлы, ссылки на документацию, решения) и тред(ы) Slack: что обсудили и к чему пришли.
 4. Остальных людей пиши как "И.Фамилия" (например, "Т.Тажетдинов"), без полного имени. Без канцелярита, без слов "указано", "отмечено", "зафиксировано".
 5. В artifactIds перечисли id артефактов из списка, которые реально относятся к статусу (появились недавно или важны для него). Новые id не выдумывай.
@@ -238,7 +244,7 @@ export async function buildStatus(userId: string, key: string, opts: { sinceIso?
 Описание:
 ${headTail(f.description ?? '', 2500) || 'нет'}
 
-Базовый комментарий (последний в задаче):
+Базовый комментарий (последний комментарий ${me?.displayName || "автора статуса"}):
 ${baseComment ? fmtComment(baseComment, 2400) : 'нет'}
 
 Комментарии за 7 дней до ${today} (кроме базового, от старых к новым):
