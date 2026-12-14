@@ -20,6 +20,10 @@ else
   rm -f "backups/vps_$TS.dump"
   echo "СТОП: бэкап базы не удался, выкладка отменена"; exit 1
 fi
+echo "  очистка Docker перед сборкой (неиспользуемые образы и кэш сборки, тома с базой не трогаются)"
+docker image prune -af >/dev/null 2>&1 || true
+docker builder prune -af >/dev/null 2>&1 || true
+echo "  диск: $(df -h / | tail -n 1 | awk '{print $3" занято, свободно "$4" ("$5")"}')"
 git fetch -q origin master
 git reset -q --hard origin/master
 cp deploy/docker-compose.prod.yml docker-compose.prod.yml
