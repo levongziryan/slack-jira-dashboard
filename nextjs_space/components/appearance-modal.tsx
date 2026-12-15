@@ -69,7 +69,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   return (
     <div>
       <p className="text-xs text-muted-foreground">{title}</p>
-      {hint && <p className="mb-2 text-[11px] text-muted-foreground/80">{hint}</p>}
+      {hint && <p className="mb-2 text-xs text-muted-foreground/80">{hint}</p>}
       {!hint && <div className="mb-2" />}
       {children}
     </div>
@@ -154,7 +154,7 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
                 </button>
               ))}
             </div>
-            <p className="mt-1 text-[11px] text-muted-foreground">{FONT_SCALES.find((s) => s.value === (a.scale ?? 100))?.label}, {a.scale ?? 100}%</p>
+            <p className="mt-1 text-xs text-muted-foreground">{FONT_SCALES.find((s) => s.value === (a.scale ?? 100))?.label}, {a.scale ?? 100}%</p>
           </Section>
 
           <Section title="Шрифт" hint="Работает с шрифтами, установленными на этом устройстве.">

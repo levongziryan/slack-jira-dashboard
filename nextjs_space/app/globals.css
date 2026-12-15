@@ -213,3 +213,25 @@ html .av-root, html .av-drawer, html [data-theme] .av-root, html .av-root[data-t
 }
 html .av-root .av-title { font-weight: 700; }
 html .av-root .av-eyebrow { display: none; } /* имя владельца в блоке KPI дублирует шапку */
+
+/* Без размытия, если система просит меньше прозрачности, и там, где backdrop-filter не поддерживается:
+   панели становятся непрозрачными, текст под ними не просвечивает. */
+@media (prefers-reduced-transparency: reduce) {
+  .navbar, .tabbar, .modal-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .navbar, .tabbar { background: hsl(var(--card)); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .navbar, .tabbar { background: hsl(var(--card)); }
+}
+
+/* Режим высокой контрастности Windows: рамки и бейджи на полупрозрачных фонах иначе пропадают. */
+@media (forced-colors: active) {
+  .navbar, .tabbar, .modal-panel, .icon-btn, button, input, select, textarea { border: 1px solid CanvasText; }
+  .priority-badge, .overdue-badge, .due-today-badge { border: 1px solid CanvasText; forced-color-adjust: none; }
+  :where(button, a, summary, [role='button'], select, input, textarea):focus-visible { outline: 2px solid Highlight; }
+}
+
+/* Полосы прокрутки на компьютере с мышью: обычной ширины, чтобы их было удобно захватить. */
+@media (pointer: fine) and (hover: hover) {
+  html { scrollbar-width: auto; }
+}
