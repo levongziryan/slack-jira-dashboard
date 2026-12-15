@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { KeyRound, LogOut, Palette, ScrollText, Settings, SlidersHorizontal } from 'lucide-react';
 
 // Одна кнопка настроек в шапке вместо пяти иконок без подписей.
 // На телефоне меню открывается нижним листом, на компьютере - выпадающим списком под кнопкой.
+// Лист выводится в body через портал: у шапки есть backdrop-filter, и внутри неё position: fixed
+// считается от шапки, а не от экрана (в iOS лист оказывался внутри шапки и не работал).
 type Item = { key: string; label: string; hint: string; icon: React.ReactNode; badge?: number; danger?: boolean; onClick: () => void };
 
 export function AppMenu({
@@ -24,11 +27,18 @@ export function AppMenu({
 }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    const onDown = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false); };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (boxRef.current?.contains(t) || sheetRef.current?.contains(t)) return;
+      setOpen(false);
+    };
     window.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onDown);
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
@@ -82,14 +92,17 @@ export function AppMenu({
           <div role="menu" className="absolute right-0 top-[calc(100%+0.5rem)] z-50 hidden w-72 rounded-2xl border border-border bg-popover shadow-lg sm:block">
             {list}
           </div>
-          {/* телефон: нижний лист */}
-          <div className="modal-backdrop sm:hidden" onClick={() => setOpen(false)}>
-            <div role="menu" className="modal-panel" onClick={(e) => e.stopPropagation()}>
-              <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-border" />
-              <p className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Настройки</p>
-              {list}
-            </div>
-          </div>
+          {/* телефон: нижний лист поверх всей страницы */}
+          {mounted && createPortal(
+            <div className="modal-backdrop sm:hidden" onClick={() => setOpen(false)}>
+              <div ref={sheetRef} role="menu" className="modal-panel" onClick={(e) => e.stopPropagation()}>
+                <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-border" />
+                <p className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Настройки</p>
+                {list}
+              </div>
+            </div>,
+            document.body,
+          )}
         </>
       )}
     </div>
