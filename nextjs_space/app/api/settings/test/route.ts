@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { getJiraConfig, getSheetsConfig, getSlackToken } from '@/lib/config';
 import { jiraFetch } from '@/lib/jira';
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
+import { getTelegramConfig, tgApi, webhookUrl } from '@/lib/telegram';
 
 // Проверка подключения. Значения токенов в ответ не попадают.
 export async function POST(request: Request) {
@@ -41,6 +42,19 @@ export async function POST(request: Request) {
       // Пустой запрос с неверным секретом: проверяем только доступность скрипта, в таблицу ничего не пишется.
       const d: any = await fetch(c.url, { method: 'POST', body: JSON.stringify({ token: '', tab: '', rows: [] }), cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20_000) }).then((r) => r.json()).catch(() => null);
       return NextResponse.json(d && d.error === 'forbidden' ? { ok: true, detail: 'скрипт отвечает' } : { ok: false, detail: 'скрипт не отвечает: проверьте адрес и доступ "у всех"' });
+    }
+    if (service === 'telegram') {
+      const c = await getTelegramConfig(uid);
+      if (!c) return NextResponse.json({ ok: false, detail: 'Токен бота не задан' });
+      const me = await tgApi(c.token, 'getMe');
+      if (!me?.ok) return NextResponse.json({ ok: false, detail: `бот не отвечает: ${String(me?.description ?? 'неверный токен')}` });
+      const wh = await tgApi(c.token, 'getWebhookInfo');
+      const hooked = wh?.result?.url === webhookUrl(uid);
+      const lastErr = wh?.result?.last_error_message ? `, последняя ошибка доставки: ${wh.result.last_error_message}` : '';
+      return NextResponse.json({
+        ok: hooked,
+        detail: hooked ? `@${me.result?.username ?? ''} подключён${lastErr}` : `@${me.result?.username ?? ''}: webhook не установлен, нажмите "Подключить бота"`,
+      });
     }
     return NextResponse.json({ error: 'Неизвестный сервис' }, { status: 400 });
   } catch (e: any) {

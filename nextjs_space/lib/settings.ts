@@ -13,6 +13,9 @@ export const SETTING_DEFS = {
   JIRA_PAT: { secret: true, service: 'jira', label: 'Jira Personal Access Token', pattern: /^[^\s]{8,300}$/, hint: '' },
   JIRA_TASKS_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Задачи Jira" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
   JIRA_REPORT_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Отчет Jira" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
+  TELEGRAM_BOT_TOKEN: { secret: true, service: 'telegram', label: 'Токен бота (от @BotFather)', pattern: /^\d{5,}:[A-Za-z0-9_-]{30,}$/, hint: '123456789:AA...' },
+  TELEGRAM_MY_ID: { secret: false, service: 'telegram', label: 'Ваш числовой ID в Telegram (от @userinfobot)', pattern: /^\d{3,15}$/, hint: '123456789' },
+  TELEGRAM_CHATS: { secret: false, service: 'telegram', label: 'Чаты для поиска обещаний (пусто: все чаты с ботом)', pattern: /^-?\d{3,20}(\s*,\s*-?\d{3,20})*$/, hint: 'выберите из списка' },
   SHEETS_WEBHOOK_URL: { secret: false, service: 'sheets', label: 'Адрес веб-приложения Apps Script', pattern: /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/, hint: 'https://script.google.com/macros/s/.../exec' },
   SHEETS_WEBHOOK_TOKEN: { secret: true, service: 'sheets', label: 'Секрет из скрипта (SECRET)', pattern: /^[^\s]{16,200}$/, hint: '' },
 } as const;

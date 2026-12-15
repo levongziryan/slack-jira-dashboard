@@ -25,6 +25,7 @@ model User {
   promises      Promise[]
   analyzed      AnalyzedMessage[]
   errorLogs     ErrorLog[]
+  telegramMessages TelegramMessage[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -209,4 +210,23 @@ model ErrorLog {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+// Сообщения Telegram, полученные ботом (webhook). Из них ищутся обещания.
+model TelegramMessage {
+  userId    String
+  chatId    String
+  messageId Int
+  chatTitle String   @default("")
+  chatType  String   @default("")
+  chatUsername String @default("")
+  fromId    String   @default("")
+  fromName  String   @default("")
+  text      String
+  date      DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chatId, messageId])
+  @@index([userId, date])
 }

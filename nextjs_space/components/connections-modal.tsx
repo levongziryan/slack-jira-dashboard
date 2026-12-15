@@ -9,12 +9,13 @@ import { ProjectMultiSelect, type ProjectOption } from '@/components/project-mul
 
 const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS'];
 const CHANNEL_KEY = 'SLACK_CHANNELS';
+const TG_CHATS_KEY = 'TELEGRAM_CHATS';
 const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean))];
 
 type Item = {
   key: string;
   label: string;
-  service: 'slack' | 'llm' | 'jira' | 'sheets';
+  service: 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram';
   secret: boolean;
   hint: string;
   set: boolean;
@@ -26,6 +27,7 @@ const SERVICES: { id: Item['service']; title: string; help: string }[] = [
   { id: 'slack', title: 'Slack', help: 'User OAuth Token (xoxp-...) приложения Slack. Нужные права: search:read, reactions:read, reactions:write, users:read, team:read.' },
   { id: 'llm', title: 'Anthropic (анализ обязательств и отчёты)', help: 'API-ключ из console.anthropic.com. Без него не работают предложения обещаний и недельный отчёт.' },
   { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в PMD24HS-6163 это PMD24HS). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
+  { id: 'telegram', title: 'Telegram (обещания из чатов)', help: 'Создайте бота в @BotFather и вставьте его токен. В @BotFather выключите режим приватности (/setprivacy, Disable), иначе бот видит в группах только команды. Добавьте бота в нужные рабочие чаты, сохраните токен и нажмите "Подключить бота". Бот видит только сообщения, написанные после его добавления; личные переписки с другими людьми ему недоступны. Ваш ID нужен, чтобы отличать ваши обещания от входящих.' },
   { id: 'sheets', title: 'Google Таблица (отчёт)', help: 'Адрес веб-приложения Apps Script и секрет из скрипта в таблице. Нужны для кнопки "Заполнить отчёт" на странице "Статусы Jira".' },
 ];
 
@@ -43,6 +45,28 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectsAt, setProjectsAt] = useState<string | null>(null);
   const [loadingProjects, setLoadingProjects] = useState(false);
+  const [tgChats, setTgChats] = useState<ProjectOption[]>([]);
+  const [tgConnecting, setTgConnecting] = useState(false);
+  const loadTgChats = () => {
+    fetch('/api/telegram/chats')
+      .then((r) => r.json())
+      .then((d: any) => setTgChats((d?.chats ?? []).map((c: any) => ({ key: String(c.key), name: `${c.name} (${c.count})` }))))
+      .catch(() => {});
+  };
+  useEffect(() => { loadTgChats(); }, []);
+  const connectTelegram = async () => {
+    setTgConnecting(true);
+    try {
+      const res = await fetch('/api/telegram/connect', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d?.ok) toast.error(d?.error ?? 'Не удалось подключить бота');
+      else toast.success(`Бот ${d.bot ?? ''} подключён. Напишите сообщение в чат с ботом, чтобы чат появился в списке.`);
+    } catch {
+      toast.error('Ошибка сети');
+    } finally {
+      setTgConnecting(false);
+    }
+  };
   const [results, setResults] = useState<Record<string, { ok: boolean; detail: string }>>({});
 
   const load = () => {
@@ -159,7 +183,23 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                 <section key={svc.id} className="space-y-2">
                   <h3 className="text-sm font-semibold text-foreground">{svc.title}</h3>
                   <p className="text-xs text-muted-foreground">{svc.help}</p>
-                  {rows.map((it) => it.key === CHANNEL_KEY ? (
+                  {rows.map((it) => it.key === TG_CHATS_KEY ? (
+                    <div key={it.key}>
+                      <label className="text-xs text-muted-foreground">{it.label}</label>
+                      <ProjectMultiSelect
+                        options={tgChats}
+                        showKey={false}
+                        placeholder="Все чаты с ботом"
+                        searchPlaceholder="Поиск по названию"
+                        selected={draft[it.key] !== undefined ? parseKeys(draft[it.key]) : reset[it.key] ? [] : it.set ? parseKeys(it.preview) : []}
+                        onChange={(keys) => {
+                          if (keys.length === 0) { setDraft({ ...draft, [it.key]: '' }); setReset({ ...reset, [it.key]: it.source === 'user' }); }
+                          else { setDraft({ ...draft, [it.key]: keys.join(', ') }); setReset({ ...reset, [it.key]: false }); }
+                        }}
+                      />
+                      <p className="mt-0.5 text-xs text-muted-foreground">В списке чаты, из которых бот уже получил сообщения. Пусто: все такие чаты.</p>
+                    </div>
+                  ) : it.key === CHANNEL_KEY ? (
                     <div key={it.key}>
                       <label className="text-xs text-muted-foreground">{it.label}</label>
                       <ProjectMultiSelect
@@ -227,6 +267,20 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                         {loadingChannels ? 'Загружаю...' : 'Обновить список каналов'}
                       </button>
                       <span className="text-xs text-muted-foreground">в списке: {channels.length}</span>
+                    </div>
+                  )}
+                  {svc.id === 'telegram' && (
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={connectTelegram} disabled={tgConnecting || dirty}
+                        title={dirty ? 'Сначала сохраните изменения' : undefined}
+                        className="px-3 py-1.5 text-xs rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 transition">
+                        {tgConnecting ? 'Подключаю...' : 'Подключить бота'}
+                      </button>
+                      <button type="button" onClick={loadTgChats}
+                        className="px-3 py-1.5 text-xs rounded-lg border border-input bg-background hover:bg-muted transition">
+                        Обновить список чатов
+                      </button>
+                      <span className="text-xs text-muted-foreground">чатов: {tgChats.length}</span>
                     </div>
                   )}
                   {svc.id === 'jira' && (
