@@ -45,7 +45,9 @@ export async function PATCH(
     // Find the channel and ts for the source message
     const channelId = existing.channelId;
     const ts = existing.ts;
-    if (channelId && ts) {
+    // Обещания из Jira (J-) и Telegram (T-) к сообщениям Slack не относятся.
+    const fromSlack = !existing.id.startsWith('J') && !existing.id.startsWith('T');
+    if (fromSlack && channelId && ts) {
       try {
         const token = await getOwnerConnectorToken({ service: 'SLACK' }, session.user.id);
         slackSynced = await setSlackReaction(token, channelId, ts, 'white_check_mark', completed);

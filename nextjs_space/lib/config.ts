@@ -89,8 +89,9 @@ export async function getSheetsConfig(userId?: string): Promise<{ url: string; t
 
 // Дата начала загрузки данных из подключённой системы. Данные раньше этой даты не загружаются,
 // уже загруженные остаются. null: ограничения нет.
-export async function getSyncSince(service: 'slack' | 'jira', userId?: string): Promise<Date | null> {
-  const v = await value(userId, service === 'slack' ? 'SLACK_SYNC_SINCE' : 'JIRA_SYNC_SINCE');
+export async function getSyncSince(service: 'slack' | 'jira' | 'telegram', userId?: string): Promise<Date | null> {
+  const key = service === 'slack' ? 'SLACK_SYNC_SINCE' : service === 'jira' ? 'JIRA_SYNC_SINCE' : 'TELEGRAM_SYNC_SINCE';
+  const v = await value(userId, key);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
   const d = new Date(`${v}T00:00:00Z`);
   return Number.isNaN(d.getTime()) ? null : d;

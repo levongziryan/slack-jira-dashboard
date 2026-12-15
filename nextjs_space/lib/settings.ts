@@ -15,6 +15,11 @@ export const SETTING_DEFS = {
   JIRA_SYNC_SINCE: { secret: false, service: 'jira', label: 'Загружать данные Jira начиная с даты (пусто: без ограничения)', pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'ГГГГ-ММ-ДД' },
   JIRA_TASKS_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Задачи Jira" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
   JIRA_REPORT_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Отчет Jira" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
+  TELEGRAM_API_ID: { secret: false, service: 'telegram', label: 'api_id (my.telegram.org, раздел API development tools)', pattern: /^\d{3,12}$/, hint: '1234567' },
+  TELEGRAM_API_HASH: { secret: true, service: 'telegram', label: 'api_hash (оттуда же)', pattern: /^[0-9a-f]{32}$/, hint: '32 символа' },
+  TELEGRAM_SESSION: { secret: true, service: 'telegram', label: 'Сеанс Telegram', pattern: /^[A-Za-z0-9+/=_-]{20,4000}$/, hint: '' },
+  TELEGRAM_SYNC_SINCE: { secret: false, service: 'telegram', label: 'Загружать данные Telegram начиная с даты (пусто: без ограничения)', pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'ГГГГ-ММ-ДД' },
+  TELEGRAM_CHATS: { secret: false, service: 'telegram', label: 'Чаты для поиска обещаний', pattern: /^-?\d{3,20}(\s*,\s*-?\d{3,20})*$/, hint: 'выберите из списка' },
   SHEETS_WEBHOOK_URL: { secret: false, service: 'sheets', label: 'Адрес веб-приложения Apps Script', pattern: /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/, hint: 'https://script.google.com/macros/s/.../exec' },
   SHEETS_WEBHOOK_TOKEN: { secret: true, service: 'sheets', label: 'Секрет из скрипта (SECRET)', pattern: /^[^\s]{16,200}$/, hint: '' },
 } as const;

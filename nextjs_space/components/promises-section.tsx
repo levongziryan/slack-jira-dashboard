@@ -120,7 +120,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
 
   const sourceChips = !heading && (
     <div className="flex flex-wrap gap-1.5 pb-1">
-      {([['', 'Все'], ['slack', 'Slack'], ['jira', 'Jira'], ['incoming', 'Мне обещали']] as const).map(([k, label]) => (
+      {([['', 'Все'], ['slack', 'Slack'], ['jira', 'Jira'], ['telegram', 'Telegram'], ['incoming', 'Мне обещали']] as const).map(([k, label]) => (
         <button key={k} onClick={() => setSource(k)}
           className={`px-2.5 py-1 text-xs rounded-full border transition ${source === k ? 'bg-primary text-primary-foreground border-primary' : 'border-input bg-background hover:bg-muted'}`}>
           {label}
@@ -160,8 +160,8 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
                 ) : (
                   <span className="font-mono text-xs font-bold text-primary">{p?.id ?? ''}</span>
                 )}
-                <span className={`rounded px-1.5 text-xs font-semibold ${p.id.startsWith('J') ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'bg-muted text-muted-foreground'}`}>{p.id.startsWith('J') ? 'Jira' : 'Slack'}</span>
-                {(p.id.startsWith('JI-') || p.id.startsWith('SI-')) && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
+                <span className={`rounded px-1.5 text-xs font-semibold ${p.id.startsWith('J') ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : p.id.startsWith('T') ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400' : 'bg-muted text-muted-foreground'}`}>{p.id.startsWith('J') ? 'Jira' : p.id.startsWith('T') ? 'Telegram' : 'Slack'}</span>
+                {(p.id.startsWith('JI-') || p.id.startsWith('SI-') || p.id.startsWith('TI-')) && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
                 <span className="text-xs text-muted-foreground">→ {p?.toWhom ?? ''}</span>
                 <span className="text-xs text-muted-foreground">{displayChannel(p?.channel)}</span>
                 {p.priority && (

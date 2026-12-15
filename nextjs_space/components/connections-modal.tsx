@@ -6,9 +6,13 @@ import { useEffect, useState } from 'react';
 import { X, Loader2, KeyRound, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { ProjectMultiSelect, type ProjectOption } from '@/components/project-multiselect';
+import { TelegramLogin } from '@/components/telegram-login';
 
 const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS'];
 const CHANNEL_KEY = 'SLACK_CHANNELS';
+const TG_CHATS_KEY = 'TELEGRAM_CHATS';
+// Сеанс Telegram задаётся только входом, в форме его нет.
+const HIDDEN_KEYS = ['TELEGRAM_SESSION'];
 // Даты начала загрузки (ГГГГ-ММ-ДД) редактируются полем выбора даты.
 const isDateKey = (k: string) => k.endsWith('_SYNC_SINCE');
 const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean))];
@@ -16,7 +20,7 @@ const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().to
 type Item = {
   key: string;
   label: string;
-  service: 'slack' | 'llm' | 'jira' | 'sheets';
+  service: 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram';
   secret: boolean;
   hint: string;
   set: boolean;
@@ -28,6 +32,7 @@ const SERVICES: { id: Item['service']; title: string; help: string }[] = [
   { id: 'slack', title: 'Slack', help: 'User OAuth Token (xoxp-...) приложения Slack. Нужные права: search:read, reactions:read, reactions:write, users:read, team:read.' },
   { id: 'llm', title: 'Anthropic (анализ обязательств и отчёты)', help: 'API-ключ из console.anthropic.com. Без него не работают предложения обещаний и недельный отчёт.' },
   { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в PMD24HS-6163 это PMD24HS). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
+  { id: 'telegram', title: 'Telegram (обещания из чатов)', help: 'Вход под вашим аккаунтом: дашборд читает только выбранные чаты, участники этого не видят. api_id и api_hash выдаются на my.telegram.org (раздел API development tools). Сохраните их, войдите по номеру и коду из Telegram, затем загрузите и выберите чаты. Сообщения читаются начиная с даты начала загрузки Telegram, без даты - за последние 14 дней.' },
   { id: 'sheets', title: 'Google Таблица (отчёт)', help: 'Адрес веб-приложения Apps Script и секрет из скрипта в таблице. Нужны для кнопки "Заполнить отчёт" на странице "Статусы Jira".' },
 ];
 
@@ -45,6 +50,25 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectsAt, setProjectsAt] = useState<string | null>(null);
   const [loadingProjects, setLoadingProjects] = useState(false);
+  const [tgChats, setTgChats] = useState<ProjectOption[]>([]);
+  const [loadingTgChats, setLoadingTgChats] = useState(false);
+  const [tgVersion, setTgVersion] = useState(0);
+  const loadTgChats = async (fromTelegram: boolean) => {
+    setLoadingTgChats(true);
+    try {
+      const res = await fetch('/api/telegram/chats', { method: fromTelegram ? 'POST' : 'GET' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { if (fromTelegram) toast.error(d?.error ?? 'Не удалось загрузить чаты'); return; }
+      setTgChats((d.chats ?? []).map((c: any) => ({ key: String(c.key), name: c.kind ? `${c.name} · ${c.kind}` : c.name })));
+      if (fromTelegram) toast.success(`Чатов в списке: ${(d.chats ?? []).length}`);
+    } catch {
+      if (fromTelegram) toast.error('Ошибка сети');
+    } finally {
+      setLoadingTgChats(false);
+    }
+  };
+  useEffect(() => { loadTgChats(false); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [results, setResults] = useState<Record<string, { ok: boolean; detail: string }>>({});
 
   const load = () => {
@@ -155,13 +179,29 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
             <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           ) : (
             SERVICES.map((svc) => {
-              const rows = items.filter((i) => i.service === svc.id);
+              const rows = items.filter((i) => i.service === svc.id && !HIDDEN_KEYS.includes(i.key));
               const res = results[svc.id];
               return (
                 <section key={svc.id} className="space-y-2">
                   <h3 className="text-sm font-semibold text-foreground">{svc.title}</h3>
                   <p className="text-xs text-muted-foreground">{svc.help}</p>
-                  {rows.map((it) => it.key === CHANNEL_KEY ? (
+                  {rows.map((it) => it.key === TG_CHATS_KEY ? (
+                    <div key={it.key}>
+                      <label className="text-xs text-muted-foreground">{it.label}</label>
+                      <ProjectMultiSelect
+                        options={tgChats}
+                        showKey={false}
+                        placeholder="Чаты не выбраны"
+                        searchPlaceholder="Поиск по названию"
+                        selected={draft[it.key] !== undefined ? parseKeys(draft[it.key]) : reset[it.key] ? [] : it.set ? parseKeys(it.preview) : []}
+                        onChange={(keys) => {
+                          if (keys.length === 0) { setDraft({ ...draft, [it.key]: '' }); setReset({ ...reset, [it.key]: it.source === 'user' }); }
+                          else { setDraft({ ...draft, [it.key]: keys.join(', ') }); setReset({ ...reset, [it.key]: false }); }
+                        }}
+                      />
+                      <p className="mt-0.5 text-xs text-muted-foreground">Читаются только выбранные чаты. Без выбора Telegram не анализируется.</p>
+                    </div>
+                  ) : it.key === CHANNEL_KEY ? (
                     <div key={it.key}>
                       <label className="text-xs text-muted-foreground">{it.label}</label>
                       <ProjectMultiSelect
@@ -229,6 +269,19 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                         {loadingChannels ? 'Загружаю...' : 'Обновить список каналов'}
                       </button>
                       <span className="text-xs text-muted-foreground">в списке: {channels.length}</span>
+                    </div>
+                  )}
+                  {svc.id === 'telegram' && (
+                    <div className="space-y-2">
+                      <TelegramLogin disabled={dirty} onChanged={() => { setTgVersion((v) => v + 1); onSaved?.(); }} />
+                      <div className="flex items-center gap-2" key={tgVersion}>
+                        <button type="button" onClick={() => loadTgChats(true)} disabled={loadingTgChats || dirty}
+                          title={dirty ? 'Сначала сохраните изменения' : undefined}
+                          className="px-3 py-1.5 text-xs rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 transition">
+                          {loadingTgChats ? 'Загружаю...' : tgChats.length ? 'Обновить список чатов' : 'Загрузить чаты'}
+                        </button>
+                        <span className="text-xs text-muted-foreground">в списке: {tgChats.length}</span>
+                      </div>
                     </div>
                   )}
                   {svc.id === 'jira' && (

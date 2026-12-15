@@ -1,7 +1,7 @@
 // Поиск обещаний и договорённостей в тексте (описания и комментарии Jira, входящие сообщения Slack).
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
 
-export type DetectKind = 'jira' | 'slack-incoming' | 'slack-thread';
+export type DetectKind = 'jira' | 'slack-incoming' | 'slack-thread' | 'telegram';
 export type DetectItem = { i: number; where: string; author: string; date: string; text: string };
 export type Detected = {
   direction: 'mine' | 'incoming';
@@ -17,10 +17,12 @@ const ME = 'Левон Гзирян';
 function systemPrompt(kind: DetectKind, today: string): string {
   const source = kind === 'jira'
     ? `Тебе дают тексты из задач Jira (описание и комментарии), в которых участвует ${ME}: он постановщик, исполнитель или наблюдатель. У каждого текста указан автор и задача.`
+    : kind === 'telegram'
+    ? `Тебе дают сообщения из чатов Telegram, в которых участвует ${ME}. У каждого сообщения указан автор и чат.`
     : kind === 'slack-thread'
-      ? `Тебе дают сообщения Slack других людей из тредов, в которых участвует ${ME} (он писал в этом треде), но в самих сообщениях его не тегнули.`
-      : `Тебе дают сообщения Slack других людей, в которых тегнули ${ME}.`;
-  const directions = kind === 'jira'
+    ? `Тебе дают сообщения Slack других людей из тредов, в которых участвует ${ME} (он писал в этом треде), но в самих сообщениях его не тегнули.`
+    : `Тебе дают сообщения Slack других людей, в которых тегнули ${ME}.`;
+  const directions = kind === 'jira' || kind === 'telegram'
     ? `Найди два вида обязательств:
 - "mine": ${ME} (автор текста - он, либо в тексте явно сказано, что задачу делает он) обещает или берёт на себя действие.
 - "incoming": другой человек обещает или договаривается что-то сделать для ${ME} или по задаче, где ${ME} ждёт результат (постановщик или исполнитель). Автор текста - не ${ME}.`
