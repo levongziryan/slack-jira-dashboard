@@ -24,6 +24,7 @@ model User {
   priorityRules PriorityRule[]
   promises      Promise[]
   analyzed      AnalyzedMessage[]
+  errorLogs     ErrorLog[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -195,4 +196,17 @@ model UserSetting {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, key])
+}
+
+// Журнал ошибок системы, показывается пользователю в разделе "Журнал ошибок".
+model ErrorLog {
+  id        String   @id @default(cuid())
+  userId    String
+  source    String
+  message   String
+  details   String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

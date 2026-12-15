@@ -17,8 +17,10 @@ import { AddPromiseModal } from '@/components/add-promise-modal';
 import { PrioritySettingsModal } from '@/components/priority-settings-modal';
 import { ConnectionsModal } from '@/components/connections-modal';
 import { AppearanceModal } from '@/components/appearance-modal';
+import { ErrorLogModal } from '@/components/error-log-modal';
+import { ErrorReporter } from '@/components/error-reporter';
 import { SafeDate } from '@/components/safe-format';
-import { LogOut, MessageSquare, ListChecks, Plus, Search, Filter, Sparkles, Settings, Bookmark, Trash2, Bug, FileText, KeyRound, MoreHorizontal, Palette, ClipboardCheck } from 'lucide-react';
+import { LogOut, MessageSquare, ListChecks, Plus, Search, Filter, Sparkles, Settings, Bookmark, Trash2, Bug, FileText, KeyRound, MoreHorizontal, Palette, ClipboardCheck, ScrollText } from 'lucide-react';
 
 interface Props { userName: string }
 
@@ -79,6 +81,8 @@ export function DashboardClient({ userName }: Props) {
   const tabsRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [showAppearance, setShowAppearance] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const [recentErrors, setRecentErrors] = useState(0);
 
   useEffect(() => {
     fetch('/api/filters').then((r) => r.json()).then((d: any) => setFilters(d ?? { channels: [], authors: [], recipients: [] })).catch(() => {});
@@ -123,6 +127,15 @@ export function DashboardClient({ userName }: Props) {
   }, [refreshKey]);
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // Отметка на кнопке журнала: есть ошибки за последние 24 часа.
+  const loadErrorCount = useCallback(() => {
+    fetch('/api/errors?summary=1', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d: any) => setRecentErrors(Number(d?.recent) || 0))
+      .catch(() => {});
+  }, []);
+  useEffect(() => { loadErrorCount(); }, [refreshKey, loadErrorCount]);
 
   // На телефоне вкладки не помещаются в ширину: при смене вкладки центрируем активную в прокручиваемом ряду.
   useEffect(() => {
@@ -200,6 +213,15 @@ export function DashboardClient({ userName }: Props) {
               title="Настройка приоритетов"
             >
               <Settings className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => setShowErrors(true)}
+              className="icon-btn relative"
+              title={recentErrors > 0 ? `Журнал ошибок: за сутки ${recentErrors}` : 'Журнал ошибок'}
+              aria-label="Журнал ошибок"
+            >
+              <ScrollText className="h-4 w-4" />
+              {recentErrors > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-destructive" />}
             </button>
             <button
               onClick={() => signOut({ redirectTo: '/login' })}
@@ -436,6 +458,8 @@ export function DashboardClient({ userName }: Props) {
 
       {showAdd && <AddPromiseModal onClose={() => setShowAdd(false)} onCreated={refresh} />}
       {showAppearance && <AppearanceModal onClose={() => setShowAppearance(false)} />}
+      {showErrors && <ErrorLogModal onClose={() => { setShowErrors(false); loadErrorCount(); }} onChanged={loadErrorCount} />}
+      <ErrorReporter />
       {showConnections && <ConnectionsModal onClose={() => setShowConnections(false)} onSaved={() => { refresh(); setSettingsVersion((v) => v + 1); }} />}
       {showSettings && <PrioritySettingsModal onClose={() => setShowSettings(false)} onChanged={() => { refresh(); loadRules(); }} />}
     </div>

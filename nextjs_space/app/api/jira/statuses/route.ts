@@ -8,6 +8,7 @@ import { jiraBaseUrl, searchIssues } from '@/lib/jira';
 import { minskPeriod } from '@/lib/dashboard-title';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { buildStatus, listOpenIssues, STATUS_PROJECT, type StatusItem } from '@/lib/jira-status';
+import { logError } from '@/lib/error-log';
 
 const KIND = 'statuses';
 type Saved = { items: Record<string, StatusItem> };
@@ -34,6 +35,7 @@ export async function GET() {
     const [issues, saved, baseUrl] = await Promise.all([listOpenIssues(userId), load(userId), jiraBaseUrl(userId)]);
     return NextResponse.json({ project: STATUS_PROJECT, baseUrl, issues, items: saved.items });
   } catch (e: any) {
+    await logError(userId, 'jira/статусы: список', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
@@ -54,6 +56,7 @@ export async function POST(req: NextRequest) {
     await mergeItem(userId, item);
     return NextResponse.json({ item });
   } catch (e: any) {
+    await logError(userId, `jira/статусы: ${key}`, e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
@@ -94,10 +97,13 @@ async function fillReport(userId: string) {
     const out: any = await res.json().catch(() => null);
     if (!out?.ok) {
       const map: Record<string, string> = { forbidden: 'Скрипт отклонил секрет', 'tab exists': `Вкладка ${tab} уже есть в таблице`, 'bad request': 'Скрипт отклонил данные' };
-      return NextResponse.json({ error: map[out?.error] ?? `Скрипт не принял отчёт: ${String(out?.error ?? 'нет ответа')}` }, { status: 400 });
+      const msg = map[out?.error] ?? `Скрипт не принял отчёт: ${String(out?.error ?? 'нет ответа')}`;
+      await logError(userId, 'jira/статусы: отчёт в таблицу', msg, { http: res.status, answer: out });
+      return NextResponse.json({ error: msg }, { status: 400 });
     }
     return NextResponse.json({ ok: true, tab, rows: rows.length, url: out.url });
   } catch (e: any) {
+    await logError(userId, 'jira/статусы: отчёт в таблицу', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }

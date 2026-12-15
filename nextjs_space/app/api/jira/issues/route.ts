@@ -5,6 +5,7 @@ import { auth } from '@/auth';
 import { getJiraConfig } from '@/lib/config';
 import { fetchIssuesByRole, type JiraRole } from '@/lib/jira';
 import { readCache, writeCache } from '@/lib/jira-cache';
+import { logError } from '@/lib/error-log';
 
 const ROLES: JiraRole[] = ['assignee', 'reporter', 'watcher'];
 type Snapshot = {
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
       fetchedAt: snap.updatedAt.toISOString(),
     });
   } catch (e: any) {
-    console.error('Jira cache read error:', e);
+    await logError(session.user.id, 'jira/задачи (кэш)', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     const at = await writeCache(session.user.id, kindOf(status), snap);
     return NextResponse.json({ ok: true, fetchedAt: at.toISOString() });
   } catch (e: any) {
-    console.error('Jira issues error:', e);
+    await logError(session.user.id, 'jira/обновление задач', e);
     return NextResponse.json({ error: e.message }, { status: 502 });
   }
 }
