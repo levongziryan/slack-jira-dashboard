@@ -14,6 +14,7 @@ import { backfillPermalinks, buildPermalink, getWorkspaceUrl } from '@/lib/slack
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
 import { detectPromises } from '@/lib/promise-detect';
 import { slackToPlain } from '@/lib/promote';
+import { collectThreadIncoming } from '@/lib/slack-thread-incoming';
 import { logError } from '@/lib/error-log';
 
 async function slackSearch(token: string, query: string, count = 50, page = 1) {
@@ -504,6 +505,15 @@ export async function POST() {
       console.error('[slack-refresh] incoming promises failed:', incomingError);
     }
 
+    // 5) Входящие обещания из тредов, где я писал, но меня не тегнули.
+    let threadIncoming = { suggested: 0, analyzed: 0, threads: 0 } as { suggested: number; analyzed: number; threads: number; error?: string };
+    try {
+      threadIncoming = await collectThreadIncoming({ uid, token, slackUserId: userId, ownMatches, allowed, stopWords });
+      incomingSuggested += threadIncoming.suggested;
+    } catch (e: any) {
+      threadIncoming.error = String(e?.message ?? e).slice(0, 200);
+    }
+
     const suggestedTotal = await prisma.promise.count({ where: { userId: uid, status: 'suggested' } });
 
     const ownOk = Boolean(ownData?.ok);
@@ -523,6 +533,7 @@ export async function POST() {
       analyzed: toAnalyze.length,
       analyzedMarked,
       llm: llmDiag,
+      threadIncoming,
     };
     // Каждая частичная ошибка обновления - отдельной записью в журнал.
     const partial: [string, string | null | undefined][] = [
@@ -531,6 +542,7 @@ export async function POST() {
       ['slack: реакции', reactionsError],
       ['slack: память анализа', analyzedStoreError],
       ['slack: входящие обещания', incomingError],
+      ['slack: входящие обещания из тредов без тега', threadIncoming.error],
     ];
     for (const [src, err] of partial) if (err) await logError(uid, src, err);
     console.log('[slack-refresh]', JSON.stringify({ upserted, newMentions, suggested, suggestedTotal, savedCount, newSaved, ...diag, warning }));
