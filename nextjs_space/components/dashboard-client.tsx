@@ -18,10 +18,11 @@ import { PrioritySettingsModal } from '@/components/priority-settings-modal';
 import { ConnectionsModal } from '@/components/connections-modal';
 import { AppearanceModal } from '@/components/appearance-modal';
 import { ErrorLogModal } from '@/components/error-log-modal';
+import { AppMenu } from '@/components/app-menu';
 import { ErrorReporter } from '@/components/error-reporter';
 import { runJob } from '@/lib/run-job';
 import { SafeDate } from '@/components/safe-format';
-import { LogOut, MessageSquare, ListChecks, Plus, Search, Filter, Sparkles, Settings, Bookmark, Trash2, Bug, FileText, KeyRound, MoreHorizontal, Palette, ClipboardCheck, ScrollText } from 'lucide-react';
+import { MessageSquare, ListChecks, Plus, Search, Filter, Sparkles, Bookmark, Trash2, Bug, FileText, MoreHorizontal, ClipboardCheck, CheckCircle2, ChevronDown } from 'lucide-react';
 
 interface Props { userName: string }
 
@@ -81,6 +82,7 @@ export function DashboardClient({ userName }: Props) {
   const [autoRefreshing, setAutoRefreshing] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [showAppearance, setShowAppearance] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [recentErrors, setRecentErrors] = useState(0);
@@ -159,18 +161,25 @@ export function DashboardClient({ userName }: Props) {
     { key: 'suggested', label: 'Предложения', icon: <Sparkles className="h-4 w-4" />, badge: suggestedCount },
     { key: 'mentions', label: 'Упоминания', icon: <MessageSquare className="h-4 w-4" /> },
     { key: 'saved', label: 'Отложенные', icon: <Bookmark className="h-4 w-4" />, badge: savedCount },
-    { key: 'completed', label: 'Выполненные', icon: <ListChecks className="h-4 w-4 opacity-50" /> },
+    { key: 'completed', label: 'Выполненные', icon: <CheckCircle2 className="h-4 w-4" /> },
     { key: 'jira', label: 'Задачи Jira', icon: <Bug className="h-4 w-4" /> },
     { key: 'reports', label: 'Отчет Jira', icon: <FileText className="h-4 w-4" /> },
     { key: 'statuses', label: 'Статусы Jira', icon: <ClipboardCheck className="h-4 w-4" /> },
     { key: 'trash', label: 'Корзина', icon: <Trash2 className="h-4 w-4" />, badge: trashCount },
   ];
 
+  // Смена раздела: фильтры сбрасываются, меню "Ещё" и панель фильтров закрываются.
+  const selectTab = (key: Tab) => {
+    setTab(key); setChannel(''); setPerson(''); setSearch(''); setPriorityOnly(false); setDays(0); setOverdue(false); setOpenOnly(false);
+    setMoreOpen(false); setFiltersOpen(false);
+  };
+  const activeFilters = (channel ? 1 : 0) + (person ? 1 : 0) + (priorityOnly ? 1 : 0);
+
   return (
     <div className="min-h-app bg-background">
       {/* Header */}
       <header className="navbar sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
-        <div className="flex items-center justify-between gap-2 px-4 py-3 max-w-7xl mx-auto">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 max-w-7xl lg:max-w-[90rem] mx-auto">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 shrink-0 rounded-lg bg-primary flex items-center justify-center overflow-hidden">
               {ws.icon && !logoFailed ? (
@@ -194,47 +203,39 @@ export function DashboardClient({ userName }: Props) {
           </div>
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <RefreshButton onDone={refresh} settingsVersion={settingsVersion} />
-            <button
-              onClick={() => setShowAppearance(true)}
-              className="icon-btn"
-              title="Оформление"
-            >
-              <Palette className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => setShowConnections(true)}
-              className="icon-btn"
-              title="Подключения"
-            >
-              <KeyRound className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => setShowSettings(true)}
-              className="icon-btn"
-              title="Настройка приоритетов"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => setShowErrors(true)}
-              className="icon-btn relative"
-              title={recentErrors > 0 ? `Журнал ошибок: за сутки ${recentErrors}` : 'Журнал ошибок'}
-              aria-label="Журнал ошибок"
-            >
-              <ScrollText className="h-4 w-4" />
-              {recentErrors > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-destructive" />}
-            </button>
-            <button
-              onClick={() => signOut({ redirectTo: '/login' })}
-              className="icon-btn"
-              title="Выйти"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            <AppMenu
+              recentErrors={recentErrors}
+              onConnections={() => setShowConnections(true)}
+              onPriorities={() => setShowSettings(true)}
+              onAppearance={() => setShowAppearance(true)}
+              onErrors={() => setShowErrors(true)}
+              onSignOut={() => signOut({ redirectTo: '/login' })}
+            />
           </div>
         </div>
       </header>
 
+      <div className="lg:mx-auto lg:flex lg:max-w-[90rem] lg:gap-2">
+      {/* Боковая панель разделов: только на широком экране (от 1024 px) */}
+      <aside className="hidden lg:block w-60 shrink-0 pl-4 pt-4">
+        <nav aria-label="Разделы" className="sticky top-[calc(4.5rem+env(safe-area-inset-top))] space-y-0.5">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => selectTab(t.key)}
+              aria-current={tab === t.key ? 'page' : undefined}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition ${
+                tab === t.key ? 'bg-primary/10 text-primary font-semibold' : 'text-foreground hover:bg-muted'
+              }`}
+            >
+              {t.icon}
+              <span className="flex-1 truncate text-left">{t.label}</span>
+              {t.badge ? <span className="min-w-[1.25rem] rounded-full bg-primary px-1.5 text-center text-xs font-bold leading-5 text-primary-foreground">{t.badge}</span> : null}
+            </button>
+          ))}
+        </nav>
+      </aside>
+      <main className="min-w-0 flex-1">
       {/* KPI Strip via viz kit */}
       <div className="max-w-7xl mx-auto">
         <KpiTiles rows={data?.kpis} selected={kpiSelected} onSelect={selectKpi} />
@@ -250,15 +251,15 @@ export function DashboardClient({ userName }: Props) {
       )}
 
       {/* Tabs */}
-      <div className="max-w-7xl mx-auto px-4 sm:pt-4">
-        <div ref={tabsRef} className="relative hidden sm:flex gap-1 border-b border-border overflow-x-auto no-scrollbar -mx-4 px-4">
+      <div className="max-w-7xl mx-auto px-4 sm:pt-4 lg:pt-0">
+        <div ref={tabsRef} className="relative hidden sm:flex lg:hidden gap-1 border-b border-border overflow-x-auto no-scrollbar -mx-4 px-4">
           {tabs.map((t) => (
             <button
               key={t.key}
               data-active={tab === t.key}
               onClick={() => {
                 const y = window.scrollY;
-                setTab(t.key); setChannel(''); setPerson(''); setSearch(''); setPriorityOnly(false); setDays(0); setOverdue(false); setOpenOnly(false);
+                selectTab(t.key);
                 // Preserve scroll across the tab switch (no jump to top). Re-apply over
                 // ~500ms so the position still holds once async content has loaded and the
                 // page has grown back to full height.
@@ -289,7 +290,7 @@ export function DashboardClient({ userName }: Props) {
       <div className="max-w-7xl mx-auto px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           {/* Search */}
-          <div className="relative w-full sm:w-auto sm:flex-[1.3] sm:min-w-[12rem]">
+          <div className="relative min-w-0 flex-1 basis-40 sm:flex-[1.3] sm:min-w-[12rem]">
             <Search className="absolute left-2.5 top-3 sm:top-2 h-3.5 w-3.5 text-muted-foreground" />
             <input
               value={search}
@@ -300,6 +301,17 @@ export function DashboardClient({ userName }: Props) {
           </div>
 
           {withFilters && (<>
+          {/* Телефон: фильтры свёрнуты под кнопку, на компьютере видны всегда */}
+          <button
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-expanded={filtersOpen}
+            className={`sm:hidden flex items-center gap-1.5 px-3 py-2.5 text-sm rounded-lg border transition ${activeFilters ? 'border-primary text-primary' : 'border-input text-muted-foreground'}`}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            Фильтры{activeFilters ? ` (${activeFilters})` : ''}
+            <ChevronDown className={`h-3.5 w-3.5 transition ${filtersOpen ? 'rotate-180' : ''}`} />
+          </button>
+          <div className={`${filtersOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-2 sm:contents`}>
           {/* Channel filter */}
           <select
             value={channel}
@@ -357,6 +369,7 @@ export function DashboardClient({ userName }: Props) {
               ⭐ {chip.label}
             </button>
           ))}
+          </div>
 
           </>)}
 
@@ -417,15 +430,18 @@ export function DashboardClient({ userName }: Props) {
       </div>
 
 
+      </main>
+      </div>
+
       {/* Нижняя панель вкладок (iOS), только на телефонах */}
       {moreOpen && <div className="sm:hidden fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />}
       <nav className="tabbar sm:hidden" aria-label="Разделы">
         {moreOpen && (
           <div className="absolute bottom-[calc(100%+0.5rem)] right-3 z-50 w-56 rounded-2xl border border-border bg-popover p-1 shadow-lg">
-            {tabs.slice(3).map((t) => (
+            {tabs.slice(4).map((t) => (
               <button
                 key={t.key}
-                onClick={() => { setTab(t.key); setChannel(''); setPerson(''); setSearch(''); setPriorityOnly(false); setDays(0); setOverdue(false); setOpenOnly(false); setMoreOpen(false); }}
+                onClick={() => selectTab(t.key)}
                 className={`flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm ${tab === t.key ? 'text-primary font-semibold' : 'text-foreground'}`}
               >
                 {t.icon}
@@ -436,20 +452,20 @@ export function DashboardClient({ userName }: Props) {
           </div>
         )}
         <div className="flex">
-          {tabs.slice(0, 3).map((t) => (
+          {tabs.slice(0, 4).map((t) => (
             <button
               key={t.key}
-              onClick={() => { setTab(t.key); setChannel(''); setPerson(''); setSearch(''); setPriorityOnly(false); setDays(0); setOverdue(false); setOpenOnly(false); setMoreOpen(false); }}
-              className={`relative flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[10px] font-medium ${tab === t.key ? 'text-primary' : 'text-muted-foreground'}`}
+              onClick={() => selectTab(t.key)}
+              className={`relative flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium ${tab === t.key ? 'text-primary' : 'text-muted-foreground'}`}
             >
               {t.icon}
-              <span className="max-w-full truncate px-1">{t.key === 'active' ? 'Активные' : t.label}</span>
-              {t.badge ? <span className="absolute left-1/2 top-1 ml-2 min-w-[1rem] rounded-full bg-destructive px-1 text-[10px] font-bold leading-4 text-destructive-foreground">{t.badge}</span> : null}
+              <span className="max-w-full truncate px-1">{t.key === 'active' ? 'Активные' : t.key === 'suggested' ? 'Новые' : t.label}</span>
+              {t.badge ? <span className="absolute left-1/2 top-1 ml-2 min-w-[1rem] rounded-full bg-destructive px-1 text-[11px] font-bold leading-4 text-destructive-foreground">{t.badge}</span> : null}
             </button>
           ))}
           <button
             onClick={() => setMoreOpen((v) => !v)}
-            className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[10px] font-medium ${tabs.slice(3).some((t) => t.key === tab) || moreOpen ? 'text-primary' : 'text-muted-foreground'}`}
+            className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium ${tabs.slice(4).some((t) => t.key === tab) || moreOpen ? 'text-primary' : 'text-muted-foreground'}`}
           >
             <MoreHorizontal className="h-4 w-4" />
             <span>Ещё</span>

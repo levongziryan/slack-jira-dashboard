@@ -160,8 +160,8 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
                 ) : (
                   <span className="font-mono text-xs font-bold text-primary">{p?.id ?? ''}</span>
                 )}
-                <span className={`rounded px-1.5 text-[10px] font-semibold ${p.id.startsWith('J') ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'bg-muted text-muted-foreground'}`}>{p.id.startsWith('J') ? 'Jira' : 'Slack'}</span>
-                {(p.id.startsWith('JI-') || p.id.startsWith('SI-')) && <span className="rounded bg-emerald-500/15 px-1.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
+                <span className={`rounded px-1.5 text-xs font-semibold ${p.id.startsWith('J') ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'bg-muted text-muted-foreground'}`}>{p.id.startsWith('J') ? 'Jira' : 'Slack'}</span>
+                {(p.id.startsWith('JI-') || p.id.startsWith('SI-')) && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
                 <span className="text-xs text-muted-foreground">→ {p?.toWhom ?? ''}</span>
                 <span className="text-xs text-muted-foreground">{displayChannel(p?.channel)}</span>
                 {p.priority && (
