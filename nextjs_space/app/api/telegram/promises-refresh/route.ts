@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises } from '@/lib/promise-detect';
 import { displayName, getTgCreds, tgMessageLink, withTelegram } from '@/lib/telegram-client';
+import { getSyncSince } from '@/lib/config';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
 
@@ -15,7 +16,8 @@ const PER_CHAT = 100;
 const WINDOW_DAYS = 14;
 const ME = 'Левон Гзирян';
 
-// Обещания из выбранных чатов Telegram (последние 14 дней): мои и входящие.
+// Обещания из выбранных чатов Telegram: мои и входящие. Сообщения начиная с даты начала загрузки Telegram,
+// без даты - за последние 14 дней. Из каждого чата не больше 100 последних сообщений.
 export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -32,7 +34,9 @@ async function refreshTelegram(uid: string): Promise<Response> {
     // Без выбранных чатов ничего не читаем: личные переписки не должны уходить на анализ без явного выбора.
     if (creds.chats.length === 0) return NextResponse.json({ ok: false, error: 'Выберите чаты в «Подключениях» (Telegram)' }, { status: 400 });
 
-    const fromMs = Date.now() - WINDOW_DAYS * 86400000;
+    const twoWeeks = Date.now() - WINDOW_DAYS * 86400000;
+    const since = await getSyncSince('telegram', uid);
+    const fromMs = since ? since.getTime() : twoWeeks;
     const wanted = new Set(creds.chats);
 
     const msgs: Msg[] = await withTelegram(uid, async (client) => {

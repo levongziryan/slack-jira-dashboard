@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { getSlackChannels, getStopWords } from '@/lib/config';
+import { getSlackChannels, getStopWords, getSyncSince } from '@/lib/config';
 import { hasStopWord } from '@/lib/stopwords';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { matchesRules, type Rule } from '@/lib/priority';
@@ -156,7 +156,11 @@ async function refreshSlack(uid: string): Promise<Response> {
   try {
     // 1) Mentions of Levon
     const allowed = new Set(await getSlackChannels(uid));
-    const searchData = await slackSearchIn(token, `<@${userId}>`, allowed);
+    // Дата начала загрузки из настроек: в поиск Slack добавляется after: (день до даты, т.к. after исключает сам день).
+    const syncSince = await getSyncSince('slack', uid);
+    const afterQ = syncSince ? ` after:${new Date(syncSince.getTime() - 86400000).toISOString().slice(0, 10)}` : '';
+    const sinceTs = syncSince ? syncSince.getTime() / 1000 : 0;
+    const searchData = await slackSearchIn(token, `<@${userId}>${afterQ}`, allowed);
     if (!searchData.ok) {
       await logError(uid, 'slack: поиск упоминаний', `Slack API: ${searchData?.error ?? 'unknown'}`);
       return NextResponse.json({ error: `Slack API: ${searchData?.error ?? 'unknown'}` }, { status: 502 });
@@ -206,7 +210,7 @@ async function refreshSlack(uid: string): Promise<Response> {
     }
 
     // 2) Levon's own messages -> detect commitments (promises)
-    const ownData = await slackSearchIn(token, `from:<@${userId}>`, allowed);
+    const ownData = await slackSearchIn(token, `from:<@${userId}>${afterQ}`, allowed);
     const ownMatches: any[] = (ownData?.ok ? ownData?.messages?.matches ?? [] : []).filter((m: any) => !hasStopWord(m?.text, stopWords));
 
     // Skip messages already turned into a suggestion/promise (stable id S-<ts>)
@@ -289,6 +293,7 @@ async function refreshSlack(uid: string): Promise<Response> {
     try {
       const maps = await fetchReactionMaps(token, userId);
       if (allowed.size > 0) maps.savedItems = maps.savedItems.filter((s) => allowed.has(String(s.channelId).toUpperCase()));
+      if (sinceTs > 0) maps.savedItems = maps.savedItems.filter((s) => Number(s.ts) >= sinceTs);
 
       // Разово: записи, закрытые раньше через ✅ на треде, остаются закрытыми.
       // Правило "✅ на треде не закрывает пины и обещания" действует только для новых записей.
@@ -453,11 +458,12 @@ async function refreshSlack(uid: string): Promise<Response> {
       console.error('[slack-refresh] backfill names failed:', e?.message ?? e);
     }
 
-    // 4) Входящие обещания: сообщения других людей, где меня тегнули (последние 14 дней, только новые).
+    // 4) Входящие обещания: сообщения других людей, где меня тегнули (последние 14 дней, но не раньше даты начала загрузки).
     let incomingSuggested = 0;
     let incomingError: string | null = null;
     try {
-      const since = new Date(Date.now() - 14 * 86400000);
+      const twoWeeks = new Date(Date.now() - 14 * 86400000);
+      const since = syncSince && syncSince > twoWeeks ? syncSince : twoWeeks;
       const ms = await prisma.mention.findMany({
         where: { userId: uid, deleted: false, datetime: { gte: since } },
         orderBy: { datetime: 'desc' },

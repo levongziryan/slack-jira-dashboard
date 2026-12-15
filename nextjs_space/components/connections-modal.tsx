@@ -13,6 +13,8 @@ const CHANNEL_KEY = 'SLACK_CHANNELS';
 const TG_CHATS_KEY = 'TELEGRAM_CHATS';
 // Сеанс Telegram задаётся только входом, в форме его нет.
 const HIDDEN_KEYS = ['TELEGRAM_SESSION'];
+// Даты начала загрузки (ГГГГ-ММ-ДД) редактируются полем выбора даты.
+const isDateKey = (k: string) => k.endsWith('_SYNC_SINCE');
 const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean))];
 
 type Item = {
@@ -30,7 +32,7 @@ const SERVICES: { id: Item['service']; title: string; help: string }[] = [
   { id: 'slack', title: 'Slack', help: 'User OAuth Token (xoxp-...) приложения Slack. Нужные права: search:read, reactions:read, reactions:write, users:read, team:read.' },
   { id: 'llm', title: 'Anthropic (анализ обязательств и отчёты)', help: 'API-ключ из console.anthropic.com. Без него не работают предложения обещаний и недельный отчёт.' },
   { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в PMD24HS-6163 это PMD24HS). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
-  { id: 'telegram', title: 'Telegram (обещания из чатов)', help: 'Вход под вашим аккаунтом: дашборд читает только выбранные чаты, участники этого не видят. api_id и api_hash выдаются на my.telegram.org (раздел API development tools). Сохраните их, войдите по номеру и коду из Telegram, затем загрузите и выберите чаты. Анализируются сообщения за 14 дней.' },
+  { id: 'telegram', title: 'Telegram (обещания из чатов)', help: 'Вход под вашим аккаунтом: дашборд читает только выбранные чаты, участники этого не видят. api_id и api_hash выдаются на my.telegram.org (раздел API development tools). Сохраните их, войдите по номеру и коду из Telegram, затем загрузите и выберите чаты. Сообщения читаются начиная с даты начала загрузки Telegram, без даты - за последние 14 дней.' },
   { id: 'sheets', title: 'Google Таблица (отчёт)', help: 'Адрес веб-приложения Apps Script и секрет из скрипта в таблице. Нужны для кнопки "Заполнить отчёт" на странице "Статусы Jira".' },
 ];
 
@@ -237,9 +239,9 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                     <div key={it.key}>
                       <label className="text-xs text-muted-foreground">{it.label}</label>
                       <input
-                        type={it.secret ? 'password' : 'text'}
+                        type={it.secret ? 'password' : isDateKey(it.key) ? 'date' : 'text'}
                         autoComplete="off"
-                        value={draft[it.key] ?? ''}
+                        value={draft[it.key] ?? (isDateKey(it.key) && it.set && !reset[it.key] ? it.preview : '')}
                         onChange={(e) => { setDraft({ ...draft, [it.key]: e.target.value }); setReset({ ...reset, [it.key]: false }); }}
                         placeholder={
                           reset[it.key] ? 'будет удалено при сохранении'
