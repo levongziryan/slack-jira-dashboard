@@ -514,7 +514,7 @@ export async function POST() {
     // 5) Входящие обещания из тредов, где я писал, но меня не тегнули.
     let threadIncoming = { suggested: 0, analyzed: 0, threads: 0 } as { suggested: number; analyzed: number; threads: number; error?: string };
     try {
-      threadIncoming = await collectThreadIncoming({ uid, token, slackUserId: userId, ownMatches, allowed, stopWords });
+      threadIncoming = await collectThreadIncoming({ uid, token, slackUserId: userId, ownMatches, allowed, stopWords, since: syncSince });
       incomingSuggested += threadIncoming.suggested;
     } catch (e: any) {
       threadIncoming.error = String(e?.message ?? e).slice(0, 200);
