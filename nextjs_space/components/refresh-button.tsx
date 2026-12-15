@@ -6,14 +6,16 @@ import { toast } from 'sonner';
 import { pendingJob, resumeJob, runJob, type JobResult } from '@/lib/run-job';
 
 type Which = 'slack' | 'jira';
+type Busy = Which | 'all';
 
 const btnBase = 'flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-input bg-background text-foreground hover:bg-muted transition disabled:opacity-60';
 
-// Две независимые кнопки: обновление из Slack и из Jira. Каждая показывается, только если интеграция подключена.
+// Кнопки обновления: Slack, Jira и "Обновить всё" (если подключены обе системы). Каждая показывается, только если интеграция подключена.
+// На телефоне при двух подключённых системах видна только кнопка "Обновить всё".
 export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => void; settingsVersion?: number }) {
   const [connected, setConnected] = useState<Record<Which, boolean>>({ slack: false, jira: false });
   const [ready, setReady] = useState(false);
-  const [loading, setLoading] = useState<Which | null>(null);
+  const [loading, setLoading] = useState<Busy | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -89,6 +91,27 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
     }
   }, [handleJira]);
 
+  // Всё сразу: Slack, обещания из Jira и список задач Jira (открытые), параллельно, фоном на сервере.
+  const refreshAll = useCallback(async () => {
+    setLoading('all');
+    try {
+      const [s, j, iss] = await Promise.all([
+        runJob('slack-refresh', '/api/slack-refresh', { method: 'POST' }).catch(() => null),
+        runJob('jira-promises', '/api/jira/promises-refresh', { method: 'POST' }).catch(() => null),
+        runJob('jira-issues:open', '/api/jira/issues', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'open' }),
+        }).catch(() => null),
+      ]);
+      if (s) handleSlack(s); else toast.error('Slack: ошибка сети');
+      if (j) handleJira(j); else toast.error('Jira: ошибка сети');
+      if (!iss || !iss.ok) toast.error(`Задачи Jira: ${iss?.data?.error ?? 'не удалось обновить'}`);
+    } finally {
+      setLoading(null);
+    }
+  }, [handleSlack, handleJira]);
+
   // Обновление, запущенное до перезагрузки страницы, дожидаемся и показываем результат (один раз при открытии).
   const resumed = useRef(false);
   useEffect(() => {
@@ -109,17 +132,27 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
   }, [handleSlack, handleJira]);
 
   if (!ready) return null;
+  const both = connected.slack && connected.jira;
+  // при двух системах отдельные кнопки скрыты на телефоне
+  const single = both ? `${btnBase} hidden sm:flex` : btnBase;
+  const spin = (w: Which) => (loading === w || loading === 'all' ? 'animate-spin' : '');
   return (
     <>
+      {both && (
+        <button onClick={refreshAll} disabled={loading !== null} className={btnBase} title="Обновить всё: Slack и Jira" aria-label="Обновить всё">
+          <RefreshCw className={`h-3.5 w-3.5 ${loading !== null ? 'animate-spin' : ''}`} />
+          <span className="hidden sm:inline">{loading === 'all' ? 'Обновление...' : 'Всё'}</span>
+        </button>
+      )}
       {connected.slack && (
-        <button onClick={refreshSlack} disabled={loading !== null} className={btnBase} title="Обновить из Slack" aria-label="Обновить из Slack">
-          <RefreshCw className={`h-3.5 w-3.5 ${loading === 'slack' ? 'animate-spin' : ''}`} />
+        <button onClick={refreshSlack} disabled={loading !== null} className={single} title="Обновить из Slack" aria-label="Обновить из Slack">
+          <RefreshCw className={`h-3.5 w-3.5 ${spin('slack')}`} />
           <span className="hidden sm:inline">{loading === 'slack' ? 'Обновление...' : 'Slack'}</span>
         </button>
       )}
       {connected.jira && (
-        <button onClick={refreshJira} disabled={loading !== null} className={btnBase} title="Обновить из Jira" aria-label="Обновить из Jira">
-          <RefreshCw className={`h-3.5 w-3.5 ${loading === 'jira' ? 'animate-spin' : ''}`} />
+        <button onClick={refreshJira} disabled={loading !== null} className={single} title="Обновить из Jira" aria-label="Обновить из Jira">
+          <RefreshCw className={`h-3.5 w-3.5 ${spin('jira')}`} />
           <span className="hidden sm:inline">{loading === 'jira' ? 'Обновление...' : 'Jira'}</span>
         </button>
       )}
