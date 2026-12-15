@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { copyText } from '@/lib/clipboard';
 import { selfToI } from '@/lib/names';
 import { SafeDate } from '@/components/safe-format';
+import { runJob } from '@/lib/run-job';
 
 async function copyStatus(text: string) {
   const ok = await copyText(selfToI(text));
@@ -48,13 +49,13 @@ export function WeeklyReportSection({ search }: { search: string }) {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/jira/weekly-report', {
+      const r = await runJob('jira-report', '/api/jira/weekly-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ days }),
       });
-      const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error ?? 'Ошибка генерации отчёта');
+      const data = r.data ?? {};
+      if (!r.ok || data.error) throw new Error(data.error ?? 'Ошибка генерации отчёта');
       setReport(data);
     } catch (e: any) {
       setError(e.message ?? 'Ошибка генерации отчёта');

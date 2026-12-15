@@ -7,6 +7,7 @@ import { getJiraConfig, getSheetsConfig } from '@/lib/config';
 import { jiraBaseUrl, searchIssues } from '@/lib/jira';
 import { minskPeriod } from '@/lib/dashboard-title';
 import { readCache, writeCache } from '@/lib/jira-cache';
+import { runMaybeAsJob } from '@/lib/jobs';
 import { buildStatus, listOpenIssues, STATUS_PROJECT, type StatusItem } from '@/lib/jira-status';
 import { logError } from '@/lib/error-log';
 
@@ -45,10 +46,13 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const userId = session.user.id;
   const body = await req.json().catch(() => ({}));
-  if (body.action === 'report') return fillReport(userId);
+  if (body.action === 'report') return runMaybeAsJob(req, userId, 'jira-sheets-report', () => fillReport(userId));
   const key = String(body?.key ?? '').trim();
   if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) return NextResponse.json({ error: 'Некорректный ключ задачи' }, { status: 400 });
+  return runMaybeAsJob(req, userId, `jira-status:${key}`, () => generateStatus(userId, key));
+}
 
+async function generateStatus(userId: string, key: string): Promise<Response> {
   try {
     // generate: нижняя граница "новых" артефактов - дата прошлого статуса, иначе 14 дней
     const prev = (await load(userId)).items[key];

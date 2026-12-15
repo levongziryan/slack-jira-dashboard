@@ -7,6 +7,7 @@ import { useState, useEffect } from 'react';
 import { ExternalLink, User, Eye, PenTool, ChevronDown, AlertCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { SafeDate } from '@/components/safe-format';
+import { runJob } from '@/lib/run-job';
 
 type Role = 'assignee' | 'reporter' | 'watcher';
 type StatusFilter = 'open' | 'all';
@@ -89,13 +90,14 @@ export function JiraSection({ search }: Props) {
     setRefreshing(true);
     setError('');
     try {
-      const res = await fetch('/api/jira/issues', {
+      // Фоном на сервере: если телефон свернул приложение, обновление не обрывается.
+      const r = await runJob(`jira-issues:${statusFilter}`, '/api/jira/issues', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: statusFilter }),
       });
-      const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error ?? 'Не удалось обновить');
+      const data = r.data ?? {};
+      if (!r.ok || data.error) throw new Error(data.error ?? 'Не удалось обновить');
       await loadSaved();
       toast.success('Задачи обновлены из Jira');
     } catch (e: any) {

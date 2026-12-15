@@ -15,6 +15,7 @@ import { llmChatCompletion, llmConfigured } from '@/lib/llm';
 import { detectPromises } from '@/lib/promise-detect';
 import { slackToPlain } from '@/lib/promote';
 import { logError } from '@/lib/error-log';
+import { runMaybeAsJob } from '@/lib/jobs';
 
 async function slackSearch(token: string, query: string, count = 50, page = 1) {
   const res = await fetch(
@@ -128,19 +129,23 @@ async function slackSearchIn(token: string, query: string, allowed: Set<string>)
   return first;
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const appUid = session.user.id;
+  return runMaybeAsJob(req, appUid, 'slack-refresh', () => refreshSlack(appUid));
+}
 
+async function refreshSlack(uid: string): Promise<Response> {
+  // uid - пользователь дашборда; userId ниже - ID пользователя в Slack
   let token: string;
   try {
-    token = await getOwnerConnectorToken({ service: 'SLACK' }, session.user.id);
+    token = await getOwnerConnectorToken({ service: 'SLACK' }, uid);
   } catch (e: any) {
-    await logError(session.user.id, 'slack: обновление', e?.message ?? 'Slack не подключён');
+    await logError(uid, 'slack: обновление', e?.message ?? 'Slack не подключён');
     return NextResponse.json({ error: e?.message ?? 'Slack не подключён', available: false }, { status: 400 });
   }
 
-  const uid = session.user.id; // пользователь дашборда; userId ниже - ID пользователя в Slack
   const { userId, error: userIdError } = await resolveUserId(token);
   if (userIdError) console.error('[slack-refresh]', userIdError);
   if (!userId) {
@@ -234,7 +239,7 @@ export async function POST() {
     if (toAnalyze.length > 0) {
       const detected = await detectCommitments(
         toAnalyze.map((m) => ({ i: m.idx, channel: m.channel, text: m.text })),
-        session.user.id,
+        uid,
       );
       llmDiag = detected.diag;
       const detections = detected.out;
