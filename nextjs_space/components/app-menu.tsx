@@ -36,7 +36,7 @@ export function AppMenu({
 
   const pick = (fn: () => void) => () => { setOpen(false); fn(); };
   const items: Item[] = [
-    { key: 'conn', label: 'Подключения', hint: 'Slack, Jira, модель, таблица', icon: <KeyRound className="h-4 w-4" />, onClick: pick(onConnections) },
+    { key: 'conn', label: 'Подключения', hint: 'Slack, Jira, Telegram, модель, таблица', icon: <KeyRound className="h-4 w-4" />, onClick: pick(onConnections) },
     { key: 'prio', label: 'Приоритеты', hint: 'Избранные каналы, люди, треды', icon: <SlidersHorizontal className="h-4 w-4" />, onClick: pick(onPriorities) },
     { key: 'look', label: 'Оформление', hint: 'Тема, цвета, шрифт', icon: <Palette className="h-4 w-4" />, onClick: pick(onAppearance) },
     { key: 'log', label: 'Журнал ошибок', hint: recentErrors > 0 ? `За сутки: ${recentErrors}` : 'Ошибки системы за 30 дней', icon: <ScrollText className="h-4 w-4" />, badge: recentErrors, onClick: pick(onErrors) },

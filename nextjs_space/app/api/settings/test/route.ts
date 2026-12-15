@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { getJiraConfig, getSheetsConfig, getSlackToken } from '@/lib/config';
 import { jiraFetch } from '@/lib/jira';
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
+import { displayName, getTgCreds, withTelegram } from '@/lib/telegram-client';
 
 // Проверка подключения. Значения токенов в ответ не попадают.
 export async function POST(request: Request) {
@@ -41,6 +42,13 @@ export async function POST(request: Request) {
       // Пустой запрос с неверным секретом: проверяем только доступность скрипта, в таблицу ничего не пишется.
       const d: any = await fetch(c.url, { method: 'POST', body: JSON.stringify({ token: '', tab: '', rows: [] }), cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20_000) }).then((r) => r.json()).catch(() => null);
       return NextResponse.json(d && d.error === 'forbidden' ? { ok: true, detail: 'скрипт отвечает' } : { ok: false, detail: 'скрипт не отвечает: проверьте адрес и доступ "у всех"' });
+    }
+    if (service === 'telegram') {
+      const c = await getTgCreds(uid);
+      if (!c) return NextResponse.json({ ok: false, detail: 'api_id или api_hash не заданы' });
+      if (!c.session) return NextResponse.json({ ok: false, detail: 'вход в Telegram не выполнен' });
+      const me = await withTelegram(uid, (client) => client.getMe());
+      return NextResponse.json({ ok: true, detail: `${displayName(me)}, чатов выбрано: ${c.chats.length}` });
     }
     return NextResponse.json({ error: 'Неизвестный сервис' }, { status: 400 });
   } catch (e: any) {
