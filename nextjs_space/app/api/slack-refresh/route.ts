@@ -14,6 +14,7 @@ import { backfillPermalinks, buildPermalink, getWorkspaceUrl } from '@/lib/slack
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
 import { detectPromises } from '@/lib/promise-detect';
 import { slackToPlain } from '@/lib/promote';
+import { logError } from '@/lib/error-log';
 
 async function slackSearch(token: string, query: string, count = 50, page = 1) {
   const res = await fetch(
@@ -135,6 +136,7 @@ export async function POST() {
   try {
     token = await getOwnerConnectorToken({ service: 'SLACK' }, session.user.id);
   } catch (e: any) {
+    await logError(session.user.id, 'slack: обновление', e?.message ?? 'Slack не подключён');
     return NextResponse.json({ error: e?.message ?? 'Slack не подключён', available: false }, { status: 400 });
   }
 
@@ -142,6 +144,7 @@ export async function POST() {
   const { userId, error: userIdError } = await resolveUserId(token);
   if (userIdError) console.error('[slack-refresh]', userIdError);
   if (!userId) {
+    await logError(uid, 'slack: обновление', `Не удалось определить пользователя Slack (${userIdError ?? 'неизвестная ошибка'})`);
     return NextResponse.json({ error: `Не удалось определить пользователя Slack (${userIdError ?? 'неизвестная ошибка'})` }, { status: 502 });
   }
 
@@ -150,6 +153,7 @@ export async function POST() {
     const allowed = new Set(await getSlackChannels(uid));
     const searchData = await slackSearchIn(token, `<@${userId}>`, allowed);
     if (!searchData.ok) {
+      await logError(uid, 'slack: поиск упоминаний', `Slack API: ${searchData?.error ?? 'unknown'}`);
       return NextResponse.json({ error: `Slack API: ${searchData?.error ?? 'unknown'}` }, { status: 502 });
     }
     const rules: Rule[] = await prisma.priorityRule.findMany({ where: { userId: uid }, select: { type: true, value: true } });
@@ -383,7 +387,7 @@ export async function POST() {
           await markAnalyzed(uid, [DONE_MIG]);
         }
       } catch (e: any) {
-        console.error('[slack-refresh] saved->completed migration failed:', e?.message ?? e);
+        await logError(uid, 'slack: перенос отложенных в выполненные', e);
       }
 
       // 4) Apply emoji conventions (Done / hourglass) to auto open/close tasks
@@ -484,10 +488,20 @@ export async function POST() {
       analyzedMarked,
       llm: llmDiag,
     };
+    // Каждая частичная ошибка обновления - отдельной записью в журнал.
+    const partial: [string, string | null | undefined][] = [
+      ['slack: поиск своих сообщений', ownError],
+      ['slack: анализ обязательств (LLM)', llmDiag?.error],
+      ['slack: реакции', reactionsError],
+      ['slack: память анализа', analyzedStoreError],
+      ['slack: входящие обещания', incomingError],
+    ];
+    for (const [src, err] of partial) if (err) await logError(uid, src, err);
     console.log('[slack-refresh]', JSON.stringify({ upserted, newMentions, suggested, suggestedTotal, savedCount, newSaved, ...diag, warning }));
 
     return NextResponse.json({ ok: true, upserted, newMentions, suggested, incomingSuggested, incomingError, suggestedTotal, savedCount, newSaved, reconciled, available: true, warning, diag });
   } catch (e: any) {
+    await logError(uid, 'slack: обновление', e);
     return NextResponse.json({ error: e?.message ?? 'Ошибка обновления' }, { status: 500 });
   }
 }

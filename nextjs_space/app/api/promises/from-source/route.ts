@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { removeSavedReactions, resolveUserId } from '@/lib/slack-sync';
 import { slackToPlain, snippet } from '@/lib/promote';
+import { logError } from '@/lib/error-log';
 
 // Перенос упоминания или отложенного сообщения в активные обещания.
 // ID обещания детерминированный (PM-<mention> / PB-<saved>), поэтому повторный клик
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
       slackUnpinned = r.ok;
       removedEmoji = r.removed;
     } catch (e: any) {
-      console.error('[from-source] unpin failed:', e?.message ?? e);
+      await logError(uid, 'slack/снятие пина', e);
       slackUnpinned = false;
     }
   }

@@ -5,6 +5,7 @@ import { auth } from '@/auth';
 import { getSlackToken } from '@/lib/config';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { fetchSlackChannels, knownChannels, mergeChannels, type ChannelOption } from '@/lib/slack-channels';
+import { logError } from '@/lib/error-log';
 
 type Saved = { channels: ChannelOption[]; missingScope: boolean };
 
@@ -22,6 +23,7 @@ export async function GET() {
       fetchedAt: saved?.updatedAt.toISOString() ?? null,
     });
   } catch (e: any) {
+    await logError(session.user.id, 'slack/каналы (кэш)', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
@@ -38,6 +40,7 @@ export async function POST() {
     const known = await knownChannels(session.user.id);
     return NextResponse.json({ cached: true, limited: r.missingScope, channels: mergeChannels(r.channels, known), fetchedAt: at.toISOString() });
   } catch (e: any) {
+    await logError(session.user.id, 'slack/каналы', e);
     return NextResponse.json({ error: e.message }, { status: 502 });
   }
 }

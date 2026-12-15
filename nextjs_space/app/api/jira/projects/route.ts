@@ -5,6 +5,7 @@ import { auth } from '@/auth';
 import { getJiraConfig } from '@/lib/config';
 import { fetchProjects, type JiraProject } from '@/lib/jira';
 import { readCache, writeCache } from '@/lib/jira-cache';
+import { logError } from '@/lib/error-log';
 
 // Сохранённый список проектов из базы. В Jira не обращается.
 export async function GET() {
@@ -18,6 +19,7 @@ export async function GET() {
       fetchedAt: saved?.updatedAt.toISOString() ?? null,
     });
   } catch (e: any) {
+    await logError(session.user.id, 'jira/проекты (кэш)', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
@@ -34,7 +36,7 @@ export async function POST() {
     const at = await writeCache(session.user.id, 'projects', { projects });
     return NextResponse.json({ cached: true, projects, fetchedAt: at.toISOString() });
   } catch (e: any) {
-    console.error('Jira projects error:', e);
+    await logError(session.user.id, 'jira/проекты', e);
     return NextResponse.json({ error: e.message }, { status: 502 });
   }
 }

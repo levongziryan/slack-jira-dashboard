@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { envValue } from '@/lib/config';
 import { SETTING_DEFS, getSettingsOverview, isSettingKey, saveUserSettings, type SettingKey } from '@/lib/settings';
+import { logError } from '@/lib/error-log';
 
 export async function GET() {
   const session = await auth();
@@ -41,7 +42,7 @@ export async function PUT(request: Request) {
     await saveUserSettings(session.user.id, changes);
     return NextResponse.json({ items: await getSettingsOverview(session.user.id, envValue) });
   } catch (e: any) {
-    console.error('[settings] save failed:', e?.message ?? e);
+    await logError(session.user.id, 'настройки: сохранение', e);
     return NextResponse.json({ error: 'Не удалось сохранить настройки' }, { status: 500 });
   }
 }

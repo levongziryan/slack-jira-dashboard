@@ -9,6 +9,7 @@ import { getJiraConfig } from '@/lib/config';
 import { searchIssues, jiraBaseUrl } from '@/lib/jira';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises, type DetectItem } from '@/lib/promise-detect';
+import { logError } from '@/lib/error-log';
 
 const MAX_PER_RUN = 40;
 const clean = (t: string) => (t ?? '').replace(/\{code[^}]*\}[\s\S]*?\{code\}/g, ' ').replace(/\s+/g, ' ').trim();
@@ -90,6 +91,7 @@ export async function POST() {
     await markAnalyzed(uid, fresh.filter((_, i) => det.okIdx.has(i)).map((u) => u.aid));
     return NextResponse.json({ ok: true, available: true, suggested, analyzed: fresh.length });
   } catch (e: any) {
+    await logError(uid, 'jira/обещания', e);
     return NextResponse.json({ ok: false, error: String(e?.message ?? e).slice(0, 300) }, { status: 500 });
   }
 }

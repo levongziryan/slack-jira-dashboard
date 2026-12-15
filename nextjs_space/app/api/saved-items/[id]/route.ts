@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { removeSavedReactions, resolveUserId, setSlackReaction } from '@/lib/slack-sync';
 import { ensureCompletedPromise, removeCompletedPromise } from '@/lib/promote';
+import { logError } from '@/lib/error-log';
 
 export async function PATCH(
   request: Request,
@@ -37,11 +38,15 @@ export async function PATCH(
         const { userId: slackUid } = await resolveUserId(token);
         const r = await removeSavedReactions(token, existing.channelId, existing.ts, slackUid);
         unpinned = r.ok;
-        if (!r.ok) unpinError = r.error ?? 'неизвестная ошибка';
+        if (!r.ok) {
+          unpinError = r.error ?? 'неизвестная ошибка';
+          await logError(uid, 'отложенные: снятие пина', unpinError, { id: existing.id });
+        }
       }
     } catch (e: any) {
       slackSynced = false;
       if (body.handled) { unpinned = false; unpinError = String(e?.message ?? e).slice(0, 200); }
+      await logError(uid, 'отложенные: синхронизация со Slack', e);
     }
   }
 
@@ -75,6 +80,7 @@ export async function DELETE(
     const { userId: slackUid } = await resolveUserId(token);
     const r = await removeSavedReactions(token, existing.channelId, existing.ts, slackUid);
     if (!r.ok) {
+      await logError(uid, 'отложенные: удаление', `Не удалось снять эмодзи в Slack: ${r.error ?? 'неизвестная ошибка'}`, { id: existing.id });
       return NextResponse.json(
         { error: `Не удалось снять эмодзи в Slack (${r.error ?? 'неизвестная ошибка'}). Запись не удалена.` },
         { status: 502 },
@@ -82,6 +88,7 @@ export async function DELETE(
     }
     removedEmoji = r.removed;
   } catch (e: any) {
+    await logError(uid, 'отложенные: удаление', e);
     return NextResponse.json(
       { error: `Slack недоступен: ${e?.message ?? 'ошибка'}. Запись не удалена.` },
       { status: 502 },

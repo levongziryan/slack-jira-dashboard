@@ -7,6 +7,7 @@ import { fetchWeeklyActivity, jiraBaseUrl } from '@/lib/jira';
 import { llmChatCompletion } from '@/lib/llm';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { personalize } from '@/lib/names';
+import { logError } from '@/lib/error-log';
 
 interface ReportIssue {
   key: string;
@@ -111,7 +112,7 @@ ${chunk.join('\n\n')}`;
       }, userId);
 
       if (!llmRes.ok) {
-        console.error('LLM error:', await llmRes.text().catch(() => ''));
+        await logError(userId, 'jira/отчёт: LLM', `HTTP ${llmRes.status}`, await llmRes.text().catch(() => ''));
         // Fallback: return raw data without LLM
         return NextResponse.json(buildFallbackReport(issues, await jiraBaseUrl(userId)));
       }
@@ -132,7 +133,7 @@ ${chunk.join('\n\n')}`;
           allSections.push(...parsed.sections);
         }
       } catch {
-        console.error('Failed to parse LLM response');
+        await logError(userId, 'jira/отчёт: LLM', 'Не удалось разобрать ответ модели', content.slice(0, 2000));
       }
     }
 
@@ -147,7 +148,7 @@ ${chunk.join('\n\n')}`;
       generatedAt: new Date().toISOString(),
     });
   } catch (e: any) {
-    console.error('Weekly report error:', e);
+    await logError(userId, 'jira/отчёт', e);
     return NextResponse.json({ error: e.message }, { status: 502 });
   }
 }
@@ -196,7 +197,7 @@ export async function GET() {
     const saved = await readCache<any>(session.user.id, 'report');
     return NextResponse.json({ report: saved?.data ?? null });
   } catch (e: any) {
-    console.error('Report cache read error:', e);
+    await logError(session.user.id, 'jira/отчёт (кэш)', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
@@ -213,7 +214,7 @@ export async function POST(req: NextRequest) {
       const data = await res.clone().json();
       await writeCache(session.user.id, 'report', { ...data, days });
     } catch (e: any) {
-      console.error('Report cache write error:', e?.message ?? e);
+      await logError(session.user.id, 'jira/отчёт: сохранение', e);
     }
   }
   return res;
