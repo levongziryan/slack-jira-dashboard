@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { getJiraConfig } from '@/lib/config';
+import { getJiraConfig, getSyncSince } from '@/lib/config';
 import { searchIssues, jiraBaseUrl } from '@/lib/jira';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises, type DetectItem } from '@/lib/promise-detect';
@@ -24,7 +24,12 @@ export async function POST() {
     if (!cfg) return NextResponse.json({ ok: true, available: false, suggested: 0, analyzed: 0 });
 
     const proj = cfg.tasksProjects.length ? ` AND project in (${cfg.tasksProjects.join(',')})` : '';
-    const jql = `(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done${proj} ORDER BY updated DESC`;
+    // Дата начала загрузки из настроек: задачи без изменений с этой даты и тексты раньше неё не берутся.
+    const since = await getSyncSince('jira', uid);
+    const sinceIso = since ? since.toISOString().slice(0, 10) : '';
+    const upd = sinceIso ? ` AND updated >= "${sinceIso}"` : '';
+    const jql = `(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done${proj}${upd} ORDER BY updated DESC`;
+    const fresher = (iso?: string) => !since || (!!iso && new Date(iso).getTime() >= since.getTime());
     const issues: any[] = [];
     for (let start = 0; start < 300; start += 100) {
       const d = await searchIssues(jql, start, 100, '', 'key,summary,description,comment,reporter,assignee,project,created', uid);
@@ -40,13 +45,13 @@ export async function POST() {
       const f = is.fields ?? {};
       const where = `${is.key} ${f.summary ?? ''}`.trim();
       const desc = clean(f.description ?? '');
-      if (desc.length >= 20) {
+      if (desc.length >= 20 && fresher(f.created)) {
         const h = createHash('sha1').update(desc).digest('hex').slice(0, 10);
         units.push({ aid: `jd-${is.key}-${h}`, pid: `${is.key}-d${h}`, key: is.key, project: f.project?.key ?? '', where, author: f.reporter?.displayName ?? '', date: f.created ?? '', text: desc.slice(0, 1500), link: `${base}/browse/${is.key}`, commentId: '' });
       }
       for (const c of f.comment?.comments ?? []) {
         const t = clean(c.body ?? '');
-        if (t.length < 15) continue;
+        if (t.length < 15 || !fresher(c.created)) continue;
         units.push({ aid: `jc-${is.key}-${c.id}`, pid: `${is.key}-c${c.id}`, key: is.key, project: f.project?.key ?? '', where, author: c.author?.displayName ?? '', date: c.created ?? '', text: t.slice(0, 1200), link: `${base}/browse/${is.key}?focusedCommentId=${c.id}`, commentId: String(c.id) });
       }
     }
