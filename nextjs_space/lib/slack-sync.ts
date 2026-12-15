@@ -124,6 +124,9 @@ export async function fetchReactionMaps(token: string, userId: string): Promise<
   return { done, queue, savedItems };
 }
 
+// Для упоминаний учитывается реакция и на самом сообщении, и на корне треда.
+// Обещания и отложенные (пины) самостоятельны: для них threadTs передаётся null,
+// и ✅ на треде их не закрывает.
 export function reactionStateFor(
   ts: string,
   threadTs: string | null | undefined,
@@ -254,12 +257,12 @@ export async function reconcileReactions(appUserId: string, maps: ReactionMaps):
   // Promises: only auto-manage active ones and those previously auto-completed.
   const promises = await prisma.promise.findMany({
     where: { userId: appUserId, status: { in: ['active', 'completed'] } },
-    select: { id: true, ts: true, threadTs: true, status: true, completedSource: true },
+    select: { id: true, ts: true, status: true, completedSource: true },
     take: 1000,
   });
   for (const p of promises) {
     if (p.completedSource === 'saved') continue; // перенесено в "Отложенные"
-    const state = reactionStateFor(p.ts, p.threadTs, maps);
+    const state = reactionStateFor(p.ts, null, maps); // только реакция на самом сообщении
     const data: any = {};
     if (state === 'done') {
       if (p.status !== 'completed') { data.status = 'completed'; data.completedSource = 'reaction'; }
@@ -276,11 +279,11 @@ export async function reconcileReactions(appUserId: string, maps: ReactionMaps):
   // Saved items: Done reaction closes them.
   const saved = await prisma.savedItem.findMany({
     where: { userId: appUserId },
-    select: { id: true, ts: true, threadTs: true, handled: true },
+    select: { id: true, ts: true, handled: true },
     take: 1000,
   });
   for (const s of saved) {
-    const state = reactionStateFor(s.ts, s.threadTs, maps);
+    const state = reactionStateFor(s.ts, null, maps); // только реакция на самом сообщении
     const data: any = {};
     if (state === 'done' && !s.handled) { data.handled = true; data.handledAt = new Date(); }
     if (Object.keys(data).length > 0) {
