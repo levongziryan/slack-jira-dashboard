@@ -9,6 +9,8 @@ import { ProjectMultiSelect, type ProjectOption } from '@/components/project-mul
 
 const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS'];
 const CHANNEL_KEY = 'SLACK_CHANNELS';
+// Даты начала загрузки (ГГГГ-ММ-ДД) редактируются полем выбора даты.
+const isDateKey = (k: string) => k.endsWith('_SYNC_SINCE');
 const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean))];
 
 type Item = {
@@ -197,9 +199,9 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                     <div key={it.key}>
                       <label className="text-xs text-muted-foreground">{it.label}</label>
                       <input
-                        type={it.secret ? 'password' : 'text'}
+                        type={it.secret ? 'password' : isDateKey(it.key) ? 'date' : 'text'}
                         autoComplete="off"
-                        value={draft[it.key] ?? ''}
+                        value={draft[it.key] ?? (isDateKey(it.key) && it.set && !reset[it.key] ? it.preview : '')}
                         onChange={(e) => { setDraft({ ...draft, [it.key]: e.target.value }); setReset({ ...reset, [it.key]: false }); }}
                         placeholder={
                           reset[it.key] ? 'будет удалено при сохранении'
