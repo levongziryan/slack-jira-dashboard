@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { pendingJob, resumeJob, runJob, type JobResult } from '@/lib/run-job';
 
 type Which = 'slack' | 'jira';
 
@@ -28,11 +29,9 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
     return () => { alive = false; };
   }, [settingsVersion]);
 
-  const refreshSlack = useCallback(async () => {
-    setLoading('slack');
-    try {
-      const res = await fetch('/api/slack-refresh', { method: 'POST' });
-      const data = await res.json();
+  // Разбор результата обновления Slack (общий для нового запуска и для продолжения после перезагрузки).
+  const handleSlack = useCallback((r: JobResult) => {
+      const data = r.data;
       if (data?.available === false) {
         setConnected((c) => ({ ...c, slack: false }));
         toast.error('Slack не подключён. Подключите Slack в настройках платформы.');
@@ -52,18 +51,21 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
       } else {
         toast.error(data?.error ?? 'Ошибка обновления Slack');
       }
+  }, [onDone]);
+
+  const refreshSlack = useCallback(async () => {
+    setLoading('slack');
+    try {
+      handleSlack(await runJob('slack-refresh', '/api/slack-refresh', { method: 'POST' }));
     } catch {
       toast.error('Ошибка сети');
     } finally {
       setLoading(null);
     }
-  }, [onDone]);
+  }, [handleSlack]);
 
-  const refreshJira = useCallback(async () => {
-    setLoading('jira');
-    try {
-      const res = await fetch('/api/jira/promises-refresh', { method: 'POST' });
-      const data = await res.json();
+  const handleJira = useCallback((r: JobResult) => {
+      const data = r.data;
       if (data?.available === false) {
         setConnected((c) => ({ ...c, jira: false }));
         toast.error('Jira не подключена. Подключите Jira в настройках платформы.');
@@ -74,12 +76,37 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
       } else {
         toast.error(`Jira: ${data?.error ?? 'не удалось обновить'}`, { duration: 15000 });
       }
+  }, [onDone]);
+
+  const refreshJira = useCallback(async () => {
+    setLoading('jira');
+    try {
+      handleJira(await runJob('jira-promises', '/api/jira/promises-refresh', { method: 'POST' }));
     } catch {
       toast.error('Ошибка сети');
     } finally {
       setLoading(null);
     }
-  }, [onDone]);
+  }, [handleJira]);
+
+  // Обновление, запущенное до перезагрузки страницы, дожидаемся и показываем результат (один раз при открытии).
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (resumed.current) return;
+    resumed.current = true;
+    const items = [
+      { key: 'slack-refresh', which: 'slack' as Which, handle: handleSlack },
+      { key: 'jira-promises', which: 'jira' as Which, handle: handleJira },
+    ].filter((x) => pendingJob(x.key));
+    (async () => {
+      for (const x of items) {
+        setLoading(x.which);
+        const r = await resumeJob(x.key).catch(() => null);
+        setLoading(null);
+        if (r) x.handle(r);
+      }
+    })();
+  }, [handleSlack, handleJira]);
 
   if (!ready) return null;
   return (

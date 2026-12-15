@@ -6,6 +6,7 @@ import { getJiraConfig } from '@/lib/config';
 import { fetchIssuesByRole, type JiraRole } from '@/lib/jira';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { logError } from '@/lib/error-log';
+import { runMaybeAsJob } from '@/lib/jobs';
 
 const ROLES: JiraRole[] = ['assignee', 'reporter', 'watcher'];
 type Snapshot = {
@@ -50,19 +51,24 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   const status = body?.status === 'all' ? 'all' : 'open';
+  const uid = session.user.id;
+  return runMaybeAsJob(req, uid, `jira-issues:${status}`, () => refreshIssues(uid, status, cfg.tasksProjects));
+}
+
+async function refreshIssues(uid: string, status: 'all' | 'open', projects: string[]): Promise<Response> {
   try {
-    const results = await Promise.all(ROLES.map((r) => fetchIssuesByRole(r, status, session.user.id)));
+    const results = await Promise.all(ROLES.map((r) => fetchIssuesByRole(r, status, uid)));
     const snap: Snapshot = {
       roles: { assignee: results[0], reporter: results[1], watcher: results[2] } as any,
       baseUrl: results[0].baseUrl,
-      projects: cfg.tasksProjects,
+      projects,
     };
     // baseUrl дублируется в каждой роли, в снимке он нужен один раз
     for (const r of ROLES) delete (snap.roles[r] as any).baseUrl;
-    const at = await writeCache(session.user.id, kindOf(status), snap);
+    const at = await writeCache(uid, kindOf(status), snap);
     return NextResponse.json({ ok: true, fetchedAt: at.toISOString() });
   } catch (e: any) {
-    await logError(session.user.id, 'jira/обновление задач', e);
+    await logError(uid, 'jira/обновление задач', e);
     return NextResponse.json({ error: e.message }, { status: 502 });
   }
 }

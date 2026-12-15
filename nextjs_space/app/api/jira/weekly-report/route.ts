@@ -8,6 +8,7 @@ import { llmChatCompletion } from '@/lib/llm';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { personalize } from '@/lib/names';
 import { logError } from '@/lib/error-log';
+import { runMaybeAsJob } from '@/lib/jobs';
 
 interface ReportIssue {
   key: string;
@@ -208,13 +209,18 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   const days = Math.min(30, Math.max(1, parseInt(String(body?.days ?? 7), 10) || 7));
-  const res = await generate(session.user.id, days);
+  const uid = session.user.id;
+  return runMaybeAsJob(req, uid, 'jira-report', () => generateAndSave(uid, days));
+}
+
+async function generateAndSave(uid: string, days: number): Promise<Response> {
+  const res = await generate(uid, days);
   if (res.ok) {
     try {
       const data = await res.clone().json();
-      await writeCache(session.user.id, 'report', { ...data, days });
+      await writeCache(uid, 'report', { ...data, days });
     } catch (e: any) {
-      await logError(session.user.id, 'jira/отчёт: сохранение', e);
+      await logError(uid, 'jira/отчёт: сохранение', e);
     }
   }
   return res;

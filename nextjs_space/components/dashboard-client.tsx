@@ -19,6 +19,7 @@ import { ConnectionsModal } from '@/components/connections-modal';
 import { AppearanceModal } from '@/components/appearance-modal';
 import { ErrorLogModal } from '@/components/error-log-modal';
 import { ErrorReporter } from '@/components/error-reporter';
+import { runJob } from '@/lib/run-job';
 import { SafeDate } from '@/components/safe-format';
 import { LogOut, MessageSquare, ListChecks, Plus, Search, Filter, Sparkles, Settings, Bookmark, Trash2, Bug, FileText, KeyRound, MoreHorizontal, Palette, ClipboardCheck, ScrollText } from 'lucide-react';
 
@@ -96,8 +97,8 @@ export function DashboardClient({ userName }: Props) {
     try { sessionStorage.removeItem('slackRefreshOnLogin'); } catch {}
     setAutoRefreshing(true);
     const t = toast.loading('Обновляю данные из Slack...');
-    fetch('/api/slack-refresh', { method: 'POST' })
-      .then((r) => r.json())
+    runJob('slack-refresh', '/api/slack-refresh', { method: 'POST' })
+      .then((r) => r.data)
       .then((d: any) => {
         if (d?.ok) {
           if (d?.warning) toast.warning(`Данные обновлены, но: ${d.warning}`, { id: t, duration: 20000 });

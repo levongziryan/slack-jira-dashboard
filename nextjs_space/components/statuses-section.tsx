@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { copyText } from '@/lib/clipboard';
 import { selfToI } from '@/lib/names';
 import { Pagination, usePagination } from '@/components/pagination';
+import { runJob } from '@/lib/run-job';
 
 interface Artifact { id: string; title: string; url: string; kind: string; source: string; date: string; author: string; isNew: boolean }
 interface Item {
@@ -53,8 +54,8 @@ export function StatusesSection({ search }: { search: string }) {
     setBusyKey(key, true);
     setErrs((e) => { const n = { ...e }; delete n[key]; return n; });
     try {
-      const r = await fetch('/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', key }) });
-      const d = await r.json();
+      const r = await runJob(`jira-status:${key}`, '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', key }) });
+      const d = r.data ?? {};
       if (!r.ok) throw new Error(d.error || 'Ошибка');
       setItems((m) => ({ ...m, [key]: d.item }));
       setEdits((e) => { const n = { ...e }; delete n[key]; return n; });
@@ -88,8 +89,8 @@ export function StatusesSection({ search }: { search: string }) {
   const fillReport = async () => {
     setReporting(true);
     try {
-      const r = await fetch('/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'report' }) });
-      const d = await r.json();
+      const r = await runJob('jira-sheets-report', '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'report' }) });
+      const d = r.data ?? {};
       if (!r.ok) throw new Error(d.error || 'Ошибка');
       toast.success(`Отчёт: вкладка ${d.tab}, строк ${d.rows}`);
       if (d.url) window.open(d.url, '_blank', 'noopener');
