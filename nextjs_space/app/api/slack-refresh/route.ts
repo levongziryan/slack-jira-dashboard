@@ -285,6 +285,42 @@ export async function POST() {
       const maps = await fetchReactionMaps(token, userId);
       if (allowed.size > 0) maps.savedItems = maps.savedItems.filter((s) => allowed.has(String(s.channelId).toUpperCase()));
 
+      // Разово: записи, закрытые раньше через ✅ на треде, остаются закрытыми.
+      // Правило "✅ на треде не закрывает пины и обещания" действует только для новых записей.
+      const FREEZE_ID = '__thread_done_freeze_v1__';
+      if (!(await loadAnalyzedSet(uid, [FREEZE_ID])).set.has(FREEZE_ID)) {
+        const ownDone = (ts: string) => maps.done.has(tsKey(ts));
+        const threadDone = (t?: string | null) => !!t && maps.done.has(tsKey(t));
+        // Обещания: помечаем источник закрытия 'thread', такие записи сверка реакций не открывает.
+        const closedP = await prisma.promise.findMany({
+          where: { userId: uid, status: 'completed', completedSource: 'reaction' },
+          select: { id: true, ts: true, threadTs: true },
+        });
+        const freezeP = closedP.filter((p) => !ownDone(p.ts) && threadDone(p.threadTs)).map((p) => p.id);
+        if (freezeP.length > 0) {
+          await prisma.promise.updateMany({ where: { userId: uid, id: { in: freezeP } }, data: { completedSource: 'thread' } });
+        }
+        // Пины: обработанные записи из треда с ✅, на которых пин ещё стоит. Пин снимаем, запись остаётся обработанной.
+        const pinnedIds = maps.savedItems.map((s) => s.id);
+        const closedS = pinnedIds.length > 0
+          ? await prisma.savedItem.findMany({
+              where: { userId: uid, handled: true, id: { in: pinnedIds } },
+              select: { id: true, ts: true, threadTs: true, channelId: true },
+            })
+          : [];
+        const freezeS = closedS.filter((x) => !ownDone(x.ts) && threadDone(x.threadTs));
+        let freezeOk = true;
+        for (const x of freezeS) {
+          const r = await removeSavedReactions(token, x.channelId, x.ts, userId);
+          if (!r.ok) freezeOk = false;
+        }
+        const frozen = new Set(freezeS.map((x) => x.id));
+        maps.savedItems = maps.savedItems.filter((x) => !frozen.has(x.id));
+        if (freezeOk) await markAnalyzed(uid, [FREEZE_ID]);
+        else await logError(uid, 'slack: сохранение закрытых пинов', 'Не со всех закрытых записей удалось снять пин, повторю при следующем обновлении');
+        console.log('[slack-refresh] thread-done freeze:', JSON.stringify({ promises: freezeP.length, saved: freezeS.length, ok: freezeOk }));
+      }
+
       // Enrich bookmark-sourced saved items with channel names from existing mentions
       if (maps.savedItems.length > 0) {
         const cIds = [...new Set(maps.savedItems.map((s) => s.channelId))];
