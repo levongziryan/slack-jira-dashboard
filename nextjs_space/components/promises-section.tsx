@@ -260,6 +260,13 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               <button onClick={() => toggleStatus(p.id, 'active')} className={`${suggestBtn} text-green-600`} title="Перенести в активные">
                 <Check className="h-3.5 w-3.5" />Принять
               </button>
+              <button
+                onClick={() => toggleStatus(p.id, 'completed')}
+                className={suggestBtn}
+                title={promiseSource(p) === 'slack' ? 'Обещание уже выполнено: перенести в выполненные и поставить ✅ на сообщение в Slack' : 'Обещание уже выполнено: перенести в выполненные'}
+              >
+                <Check className="h-3.5 w-3.5" />Уже сделано
+              </button>
               <button onClick={() => toggleStatus(p.id, 'rejected', 'not_promise')} className={`${suggestBtn} text-red-600`} title="Модель ошиблась: в сообщении нет обещания">
                 <X className="h-3.5 w-3.5" />Не обещание
               </button>
