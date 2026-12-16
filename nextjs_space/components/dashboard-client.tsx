@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { RefreshButton } from '@/components/refresh-button';
 import { AddPromiseModal } from '@/components/add-promise-modal';
 import { PrioritySettingsModal } from '@/components/priority-settings-modal';
+import { SuggestRulesModal } from '@/components/suggest-rules-modal';
 import { ConnectionsModal } from '@/components/connections-modal';
 import { AppearanceModal } from '@/components/appearance-modal';
 import { ErrorLogModal } from '@/components/error-log-modal';
@@ -62,6 +63,7 @@ export function DashboardClient({ userName }: Props) {
   };
   const [showAdd, setShowAdd] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showSuggestRules, setShowSuggestRules] = useState(false);
   const [showConnections, setShowConnections] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [settingsVersion, setSettingsVersion] = useState(0);
@@ -207,6 +209,7 @@ export function DashboardClient({ userName }: Props) {
               recentErrors={recentErrors}
               onConnections={() => setShowConnections(true)}
               onPriorities={() => setShowSettings(true)}
+              onSuggestRules={() => setShowSuggestRules(true)}
               onAppearance={() => setShowAppearance(true)}
               onErrors={() => setShowErrors(true)}
               onSignOut={() => signOut({ redirectTo: '/login' })}
@@ -478,6 +481,7 @@ export function DashboardClient({ userName }: Props) {
       {showErrors && <ErrorLogModal onClose={() => { setShowErrors(false); loadErrorCount(); }} onChanged={loadErrorCount} />}
       <ErrorReporter />
       {showConnections && <ConnectionsModal onClose={() => setShowConnections(false)} onSaved={() => { refresh(); setSettingsVersion((v) => v + 1); }} />}
+      {showSuggestRules && <SuggestRulesModal onClose={() => setShowSuggestRules(false)} />}
       {showSettings && <PrioritySettingsModal onClose={() => setShowSettings(false)} onChanged={() => { refresh(); loadRules(); }} />}
     </div>
   );

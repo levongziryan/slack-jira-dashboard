@@ -6,7 +6,7 @@ import { displayChannel } from '@/lib/channel-label';
 
 import { useState, useEffect, useRef } from 'react';
 import { SlackMarkdown } from '@/components/slack-markdown';
-import { ExternalLink, Star, Check, RotateCcw, Loader2, AlertTriangle, Clock, Pencil, X, Sparkles, Trash2 } from 'lucide-react';
+import { ExternalLink, Star, Check, RotateCcw, Loader2, AlertTriangle, Clock, Pencil, X, Sparkles, Trash2, BellOff } from 'lucide-react';
 import { EditPromiseModal } from '@/components/edit-promise-modal';
 import { SafeDate } from '@/components/safe-format';
 import { toast } from 'sonner';
@@ -16,6 +16,8 @@ interface PromiseRow {
   id: string;
   datetime: string;
   channel: string;
+  channelId: string;
+  author: string;
   toWhom: string;
   action: string;
   condition: string;
@@ -26,6 +28,8 @@ interface PromiseRow {
   priority: boolean;
   note: string;
 }
+
+const suggestBtn = 'flex items-center gap-1 rounded-lg border border-input bg-background px-2.5 py-2 text-xs transition hover:bg-muted sm:py-1.5';
 
 interface Props {
   status: string;
@@ -45,6 +49,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<PromiseRow | null>(null);
   const [source, setSource] = useState('');
+  const [muting, setMuting] = useState<string | null>(null); // карточка с раскрытым выбором "Не предлагать"
   const seq = useRef(0);
   const pg = useServerPagination(`${status}|${search}|${channel}|${to}|${priorityOnly}|${overdueOnly}|${source}`);
 
@@ -75,22 +80,41 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   // (reloadToken) reload silently in-place so the scroll position is preserved.
   useEffect(() => { load(promises.length === 0); }, [status, search, channel, to, priorityOnly, overdueOnly, source, reloadToken, pg.skip, pg.take]);
 
-  const toggleStatus = async (id: string, newStatus: string) => {
+  const toggleStatus = async (id: string, newStatus: string, rejectReason?: 'not_promise' | 'not_relevant') => {
     // Optimistic: remove item immediately so there's no scroll jump
     setPromises((prev) => prev.filter((p) => p.id !== id));
     const res = await fetch(`/api/promises/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus }),
+      body: JSON.stringify({ status: newStatus, rejectReason }),
     });
     const d = await res.json().catch(() => ({}));
     const msg: Record<string, string> = {
       completed: d?.slackSynced ? 'Обещание закрыто (✅ в Slack)' : 'Обещание закрыто',
       active: status === 'suggested' ? 'Добавлено в активные' : 'Обещание открыто',
-      rejected: 'Предложение отклонено',
+      rejected: rejectReason === 'not_promise' ? 'Отклонено: не обещание' : 'Отклонено: не актуально',
     };
     toast.success(msg[newStatus] ?? 'Обновлено');
     onStatusChange?.();
+  };
+
+  // Правило "не предлагать": отклоняет это и остальные ждущие предложения из канала или от человека.
+  const mute = async (p: PromiseRow, type: 'channel' | 'author') => {
+    setMuting(null);
+    try {
+      const res = await fetch('/api/suggest-rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ promiseId: p.id, type }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { toast.error(d?.error ?? 'Не удалось создать правило'); return; }
+      toast.success(`Больше не предлагаем: ${d?.rule?.label}. Отклонено предложений: ${d?.rejected ?? 0}. Отменить: Настройки, «Не предлагать».`, { duration: 8000 });
+      load();
+      onStatusChange?.();
+    } catch {
+      toast.error('Ошибка сети');
+    }
   };
 
   const removePromise = async (id: string) => {
@@ -196,24 +220,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
-              {isSuggested ? (
-                <>
-                  <button
-                    onClick={() => toggleStatus(p.id, 'active')}
-                    className="p-2.5 sm:p-1.5 rounded-lg transition hover:bg-green-100 text-green-600 dark:hover:bg-green-900/30"
-                    title="Принять в активные"
-                  >
-                    <Check className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => toggleStatus(p.id, 'rejected')}
-                    className="p-2.5 sm:p-1.5 rounded-lg transition hover:bg-red-100 text-red-600 dark:hover:bg-red-900/30"
-                    title="Отклонить"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </>
-              ) : (
+              {!isSuggested && (
                 <button
                   onClick={() => toggleStatus(p.id, status === 'active' ? 'completed' : 'active')}
                   className={`p-2.5 sm:p-1.5 rounded-lg transition ${
@@ -246,6 +253,34 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               </a>
             </div>
           </div>
+          {isSuggested && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button onClick={() => toggleStatus(p.id, 'active')} className={`${suggestBtn} text-green-600`} title="Перенести в активные">
+                <Check className="h-3.5 w-3.5" />Принять
+              </button>
+              <button onClick={() => toggleStatus(p.id, 'rejected', 'not_promise')} className={`${suggestBtn} text-red-600`} title="Модель ошиблась: в сообщении нет обещания">
+                <X className="h-3.5 w-3.5" />Не обещание
+              </button>
+              <button onClick={() => toggleStatus(p.id, 'rejected', 'not_relevant')} className={suggestBtn} title="Обещание есть, но отслеживать его не нужно">
+                Не актуально
+              </button>
+              <button onClick={() => setMuting(muting === p.id ? null : p.id)} aria-expanded={muting === p.id} className={suggestBtn}>
+                <BellOff className="h-3.5 w-3.5" />Не предлагать...
+              </button>
+              {muting === p.id && (
+                <div className="flex w-full flex-wrap gap-1.5 pt-1">
+                  {p.channelId && (
+                    <button onClick={() => mute(p, 'channel')} className={suggestBtn}>
+                      {promiseSource(p) === 'jira' ? `Из проекта ${p.channelId}` : `Из ${promiseSource(p) === 'telegram' ? p.channel : displayChannel(p.channel)}`}
+                    </button>
+                  )}
+                  {isIncoming(p.id) && p.author && (
+                    <button onClick={() => mute(p, 'author')} className={suggestBtn}>От человека: {p.author}</button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       ))}
       <Pagination {...pg.props} />

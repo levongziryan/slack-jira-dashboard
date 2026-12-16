@@ -12,6 +12,7 @@ import { buildPermalink, getWorkspaceUrl } from '@/lib/slack-links';
 import { threadTsFromPermalink } from '@/lib/slack-sync';
 import { getOwnerNames } from '@/lib/config';
 import type { SuggestLevels } from '@/lib/suggest-levels';
+import { isMuted, type SuggestRuleLite } from '@/lib/suggest-rules';
 
 const MAX_THREADS = 15;
 const MAX_MESSAGES = 40;
@@ -28,6 +29,7 @@ export async function collectThreadIncoming(opts: {
   stopWords: string[];
   since?: Date | null;
   levels: SuggestLevels;
+  muteRules: SuggestRuleLite[];
 }): Promise<{ suggested: number; analyzed: number; threads: number; error?: string }> {
   const { uid, token, slackUserId, ownMatches, allowed, stopWords } = opts;
   const windowStart = Date.now() - WINDOW_DAYS * 86400000;
@@ -42,6 +44,7 @@ export async function collectThreadIncoming(opts: {
     if (!channelId || !threadTs) continue;
     if (allowed.size > 0 && !allowed.has(channelId.toUpperCase())) continue;
     if (Number(m?.ts ?? 0) * 1000 < fromMs) continue;
+    if (isMuted(opts.muteRules, { channelId })) continue;
     const key = `${channelId}:${threadTs}`;
     if (!threads.has(key)) threads.set(key, { channelId, channel: String(m?.channel?.name ?? channelId), threadTs });
     if (threads.size >= MAX_THREADS) break;
@@ -77,14 +80,18 @@ export async function collectThreadIncoming(opts: {
 
   // Та же метка SI-<ts>, что у анализа упоминаний: одно сообщение не анализируется дважды.
   const seen = await loadAnalyzedSet(uid, msgs.map((m) => `SI-${m.ts}`));
-  const fresh = msgs
-    .filter((m) => !seen.set.has(`SI-${m.ts}`))
+  const unseen = msgs.filter((m) => !seen.set.has(`SI-${m.ts}`));
+  // Имена нужны до отбора: правила "не предлагать от человека" сравнивают имя.
+  const names = unseen.length
+    ? await resolveSlackNames(token, [...new Set(unseen.map((m) => m.user).filter((u) => SLACK_ID_RE.test(u)))])
+    : new Map<string, string>();
+  const fresh = unseen
+    .filter((m) => !isMuted(opts.muteRules, { author: names.get(m.user) ?? m.user }))
     .sort((a, b) => Number(b.ts) - Number(a.ts))
     .slice(0, MAX_MESSAGES);
   if (fresh.length === 0) return { suggested: 0, analyzed: 0, threads: threads.size, error: scopeError || undefined };
 
   const me = (await getOwnerNames(uid)).primary || 'владелец';
-  const names = await resolveSlackNames(token, [...new Set(fresh.map((m) => m.user).filter((u) => SLACK_ID_RE.test(u)))]);
   const det = await detectPromises(
     fresh.map((m, i) => ({
       i,
@@ -116,6 +123,7 @@ export async function collectThreadIncoming(opts: {
         channel: m.channel,
         channelId: m.channelId,
         toWhom: 'мне',
+        author: names.get(m.user) ?? m.user,
         action: d.action,
         condition: d.condition,
         deadline: d.deadline,

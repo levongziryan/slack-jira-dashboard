@@ -22,6 +22,7 @@ model User {
   mentions      Mention[]
   savedItems    SavedItem[]
   priorityRules PriorityRule[]
+  suggestRules  SuggestRule[]
   promises      Promise[]
   analyzed      AnalyzedMessage[]
   errorLogs     ErrorLog[]
@@ -133,6 +134,20 @@ model PriorityRule {
   @@index([userId])
 }
 
+// Правила "не предлагать": сообщения из канала или от человека не отправляются на поиск обещаний.
+model SuggestRule {
+  id        String   @id @default(cuid())
+  userId    String
+  source    String   // "slack" | "jira" | "telegram"
+  type      String   // "channel" (для Jira: проект) | "author"
+  value     String   // id канала, ключ проекта или имя автора в нижнем регистре
+  label     String   @default("")
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, source, type, value])
+}
+
 model Promise {
   userId     String
   id         String
@@ -151,6 +166,8 @@ model Promise {
   note       String   @default("")
   threadTs   String?
   completedSource String?
+  author       String @default("") // автор исходного сообщения (для входящих)
+  rejectReason String @default("") // "not_promise" | "not_relevant" | "rule", пусто: не указана
   deleted    Boolean  @default(false)
   deletedAt  DateTime?
   createdAt  DateTime @default(now())
