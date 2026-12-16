@@ -261,12 +261,13 @@ ${artifactText}`;
   let status = '';
   let ids: string[] = [];
   let lastErr = '';
-  for (const maxTokens of [1500, 3000]) {
+  // Лимит с запасом: модель может "думать" перед ответом, при 1500 токенах ответ иногда не успевал начаться.
+  for (const maxTokens of [4000, 8000]) {
     const llmRes = await llmChatCompletion({
       messages: [{ role: 'user', content: prompt }],
       max_tokens: maxTokens,
       response_format: { type: 'json_object' },
-    }, userId);
+    }, userId, 'reports');
     if (!llmRes.ok) throw new Error(`Модель не ответила (HTTP ${llmRes.status})`);
     const d: any = await llmRes.json().catch(() => null);
     const raw = String(d?.choices?.[0]?.message?.content ?? '');

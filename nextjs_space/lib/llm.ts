@@ -38,8 +38,8 @@ export async function llmChatCompletion(body: {
   max_tokens?: number;
   temperature?: number;
   response_format?: { type: string };
-}, userId?: string) {
-  const conf = await getLlmConfig(userId);
+}, userId?: string, purpose: 'default' | 'reports' = 'default') {
+  const conf = await getLlmConfig(userId, purpose);
   if (!conf) {
     throw new Error('Ключ Anthropic не задан');
   }
