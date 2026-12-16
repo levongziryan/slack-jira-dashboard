@@ -10,6 +10,7 @@ import { ExternalLink, Star, Check, RotateCcw, Loader2, AlertTriangle, Clock, Pe
 import { EditPromiseModal } from '@/components/edit-promise-modal';
 import { SafeDate } from '@/components/safe-format';
 import { toast } from 'sonner';
+import { isIncoming, promiseSource, SOURCE_CLASS, SOURCE_LABEL } from '@/lib/promise-source';
 
 interface PromiseRow {
   id: string;
@@ -120,7 +121,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
 
   const sourceChips = !heading && (
     <div className="flex flex-wrap gap-1.5 pb-1">
-      {([['', 'Все'], ['slack', 'Slack'], ['jira', 'Jira'], ['telegram', 'Telegram'], ['incoming', 'Мне обещали']] as const).map(([k, label]) => (
+      {([['', 'Все'], ['manual', 'Вручную'], ['slack', 'Slack'], ['jira', 'Jira'], ['telegram', 'Telegram'], ['incoming', 'Мне обещали']] as const).map(([k, label]) => (
         <button key={k} onClick={() => setSource(k)}
           className={`px-2.5 py-1 text-xs rounded-full border transition ${source === k ? 'bg-primary text-primary-foreground border-primary' : 'border-input bg-background hover:bg-muted'}`}>
           {label}
@@ -155,15 +156,14 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1 flex-wrap">
-                {isSuggested ? (
+                {isSuggested && (
                   <span className="flex items-center gap-0.5 text-xs font-semibold text-primary"><Sparkles className="h-3 w-3" />Предложение</span>
-                ) : (
-                  <span className="font-mono text-xs font-bold text-primary">{p?.id ?? ''}</span>
                 )}
-                <span className={`rounded px-1.5 text-xs font-semibold ${p.id.startsWith('J') ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : p.id.startsWith('T') ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400' : 'bg-muted text-muted-foreground'}`}>{p.id.startsWith('J') ? 'Jira' : p.id.startsWith('T') ? 'Telegram' : 'Slack'}</span>
-                {(p.id.startsWith('JI-') || p.id.startsWith('SI-') || p.id.startsWith('TI-')) && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
-                <span className="text-xs text-muted-foreground">→ {p?.toWhom ?? ''}</span>
-                <span className="text-xs text-muted-foreground">{displayChannel(p?.channel)}</span>
+                {/* Источник вместо служебного id; пустые "кому" и канал не выводятся */}
+                <span className={`rounded px-1.5 text-xs font-semibold ${SOURCE_CLASS[promiseSource(p)]}`}>{SOURCE_LABEL[promiseSource(p)]}</span>
+                {isIncoming(p.id) && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
+                {p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">→ {p.toWhom}</span>}
+                {p?.channel?.trim() && p.channel.trim() !== p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">{displayChannel(p.channel)}</span>}
                 {p.priority && (
                   <span className="priority-badge flex items-center gap-0.5">
                     <Star className="h-2.5 w-2.5" />Приоритет
