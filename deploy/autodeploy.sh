@@ -30,6 +30,8 @@ docker pull -q "$IMAGE:$REMOTE" >/dev/null 2>&1 || exit 0
   cp deploy/docker-compose.prod.yml docker-compose.prod.yml
   # сам скрипт обновляется из репозитория (install создаёт новый файл, текущий запуск не ломается)
   install -m 755 deploy/autodeploy.sh /usr/local/bin/dashboard-autodeploy.sh
+  install -m 755 deploy/backup.sh /usr/local/bin/dashboard-backup.sh
+  crontab -l 2>/dev/null | grep -q dashboard-backup || (crontab -l 2>/dev/null; echo '30 3 * * * /usr/local/bin/dashboard-backup.sh') | crontab -
   docker tag "$IMAGE:$REMOTE" dashboard-app:current
   docker compose -f docker-compose.prod.yml up -d --no-build app
   for i in $(seq 1 30); do
