@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Автодеплой на VPS: запускается cron раз в минуту.
+# Автодеплой на VPS: cron раз в минуту запускает копию /usr/local/bin/dashboard-autodeploy.sh.
 # Если в master новый коммит и GitHub Actions уже опубликовал его образ, сервер:
 # делает бэкап базы, обновляет код (compose-файл и SQL), подтягивает образ и перезапускает app.
 # Пока образа нет (сборка идёт или упала), ничего не делает. Лог: /var/log/dashboard-autodeploy.log
@@ -28,6 +28,8 @@ docker pull -q "$IMAGE:$REMOTE" >/dev/null 2>&1 || exit 0
   fi
   git fetch -q origin master && git reset -q --hard "$REMOTE"
   cp deploy/docker-compose.prod.yml docker-compose.prod.yml
+  # сам скрипт обновляется из репозитория (install создаёт новый файл, текущий запуск не ломается)
+  install -m 755 deploy/autodeploy.sh /usr/local/bin/dashboard-autodeploy.sh
   docker tag "$IMAGE:$REMOTE" dashboard-app:current
   docker compose -f docker-compose.prod.yml up -d --no-build app
   for i in $(seq 1 30); do
