@@ -8,7 +8,7 @@ import { pendingJob, resumeJob, runJob, type JobResult } from '@/lib/run-job';
 type Which = 'slack' | 'jira' | 'telegram';
 type Busy = Which | 'all';
 
-const btnBase = 'flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-input bg-background text-foreground hover:bg-muted transition disabled:opacity-60';
+const btnBase = 'flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-input bg-background text-foreground hover:bg-muted transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-background';
 
 // Кнопки обновления: Slack, Jira и "Обновить всё" (если подключены обе системы). Каждая показывается, только если интеграция подключена.
 // На телефоне при двух подключённых системах видна только кнопка "Обновить всё".
@@ -165,12 +165,13 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
   const both = connected.slack && connected.jira;
   // при двух системах отдельные кнопки скрыты на телефоне
   const single = both ? `${btnBase} hidden sm:flex` : btnBase;
-  const spin = (w: Which) => (loading === w || loading === 'all' ? 'animate-spin' : '');
+  // Крутится только нажатая кнопка, остальные на это время неактивны.
+  const spin = (w: Which) => (loading === w ? 'animate-spin' : '');
   return (
     <>
       {both && (
         <button onClick={refreshAll} disabled={loading !== null} className={btnBase} title={connected.telegram ? "Обновить всё: Slack, Jira и Telegram" : "Обновить всё: Slack и Jira"} aria-label="Обновить всё">
-          <RefreshCw className={`h-3.5 w-3.5 ${loading !== null ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${loading === 'all' ? 'animate-spin' : ''}`} />
           <span className="hidden sm:inline">{loading === 'all' ? 'Обновление...' : 'Всё'}</span>
         </button>
       )}
