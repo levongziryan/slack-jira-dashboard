@@ -7,6 +7,7 @@ import { fetchIssuesByRole, type JiraRole } from '@/lib/jira';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
+import { requestUserId } from '@/lib/internal-auth';
 
 const ROLES: JiraRole[] = ['assignee', 'reporter', 'watcher'];
 type Snapshot = {
@@ -44,14 +45,14 @@ export async function GET(req: NextRequest) {
 
 // Обновление из Jira по кнопке: все три роли для выбранного фильтра статусов, результат сохраняется в базе.
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const cfg = await getJiraConfig(session.user.id);
+  // сессия браузера или внутренний вызов автообновления
+  const uid = await requestUserId(req);
+  if (!uid) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const cfg = await getJiraConfig(uid);
   if (!cfg) return NextResponse.json({ error: 'Jira не настроена (раздел "Подключения")' }, { status: 400 });
 
   const body = await req.json().catch(() => ({}));
   const status = body?.status === 'all' ? 'all' : 'open';
-  const uid = session.user.id;
   return runMaybeAsJob(req, uid, `jira-issues:${status}`, () => refreshIssues(uid, status, cfg.tasksProjects));
 }
 
