@@ -16,6 +16,9 @@ services:
       retries: 10
 
   app:
+    # Образ собирает GitHub Actions, сервер подтягивает его и помечает dashboard-app:current
+    # (deploy/autodeploy.sh). Ручная сборка на сервере (deploy/push.sh) даёт тот же тег.
+    image: dashboard-app:current
     build:
       context: ./nextjs_space
     restart: unless-stopped
