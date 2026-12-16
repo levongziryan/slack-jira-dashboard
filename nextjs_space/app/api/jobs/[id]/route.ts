@@ -8,14 +8,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { id } = await params;
-  const job = getJob(id, session.user.id);
+  const job = await getJob(id, session.user.id);
   if (!job) return NextResponse.json({ error: 'Задача не найдена (возможно, сервер перезапускался)' }, { status: 404 });
   return NextResponse.json({
     id: job.id,
     kind: job.kind,
     status: job.status,
-    startedAt: new Date(job.startedAt).toISOString(),
-    finishedAt: job.finishedAt ? new Date(job.finishedAt).toISOString() : null,
+    startedAt: job.startedAt.toISOString(),
+    finishedAt: job.finishedAt ? job.finishedAt.toISOString() : null,
     httpStatus: job.httpStatus ?? null,
     result: job.status === 'running' ? null : job.result ?? null,
     error: job.error ?? null,

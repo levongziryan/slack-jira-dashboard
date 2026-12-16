@@ -1,72 +1,94 @@
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
+import { prisma } from '@/lib/prisma';
 import { logError } from '@/lib/error-log';
 
-// Фоновые задачи на сервере. Долгое обновление (Slack, Jira) запускается и продолжается,
+// Фоновые задачи на сервере. Долгое обновление (Slack, Jira, Telegram) запускается и продолжается,
 // даже если браузер оборвал запрос: на телефоне это происходит при переключении на другое приложение.
 // Браузер получает id задачи и опрашивает /api/jobs/<id>; после возврата в приложение опрос продолжается.
-// Хранилище в памяти процесса: приложение работает в одном контейнере. После перезапуска задачи теряются,
-// браузер в этом случае получает 404 и показывает, что результат неизвестен.
+// Состояние хранится в таблице Job: после перезапуска приложения задача, которая шла в этот момент,
+// получает понятную ошибку (markInterruptedJobs), а не пропадает.
 
 export type JobState = {
   id: string;
   userId: string;
   kind: string;
   status: 'running' | 'done' | 'error';
-  startedAt: number;
-  finishedAt?: number;
-  httpStatus?: number;
-  result?: unknown;
-  error?: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  httpStatus: number | null;
+  result: unknown;
+  error: string | null;
 };
 
-const KEEP_MS = 60 * 60 * 1000;
-const g = globalThis as unknown as { __dashJobs?: Map<string, JobState> };
-const jobs: Map<string, JobState> = g.__dashJobs ?? (g.__dashJobs = new Map());
+const KEEP_DAYS = 7;
+const STUCK_MS = 30 * 60 * 1000;
+export const INTERRUPTED = 'Обновление прервано перезапуском сервера. Запустите его ещё раз.';
 
-function cleanup() {
-  const now = Date.now();
-  for (const [id, j] of jobs) {
-    if (j.finishedAt && now - j.finishedAt > KEEP_MS) jobs.delete(id);
-    // зависшая задача (больше 30 минут) считается упавшей
-    else if (!j.finishedAt && now - j.startedAt > 30 * 60 * 1000) {
-      j.status = 'error';
-      j.error = 'Задача не завершилась за 30 минут';
-      j.finishedAt = now;
-    }
-  }
+function toState(j: any): JobState {
+  let result: unknown = null;
+  if (j.result) { try { result = JSON.parse(j.result); } catch { result = null; } }
+  return { ...j, status: j.status as JobState['status'], result };
 }
 
-export function getJob(id: string, userId: string): JobState | null {
-  cleanup();
-  const j = jobs.get(id);
-  return j && j.userId === userId ? j : null;
+// Вызывается при старте приложения: всё, что числилось выполняющимся, прервано перезапуском.
+export async function markInterruptedJobs(): Promise<number> {
+  const r = await prisma.job.updateMany({
+    where: { status: 'running' },
+    data: { status: 'error', error: INTERRUPTED, finishedAt: new Date() },
+  });
+  await prisma.job.deleteMany({ where: { startedAt: { lt: new Date(Date.now() - KEEP_DAYS * 86400000) } } });
+  return r.count;
+}
+
+export async function getJob(id: string, userId: string): Promise<JobState | null> {
+  const j = await prisma.job.findFirst({ where: { id, userId } });
+  if (!j) return null;
+  // зависшая задача (больше 30 минут) считается упавшей
+  if (j.status === 'running' && Date.now() - j.startedAt.getTime() > STUCK_MS) {
+    const upd = await prisma.job.update({
+      where: { id },
+      data: { status: 'error', error: 'Задача не завершилась за 30 минут', finishedAt: new Date() },
+    });
+    return toState(upd);
+  }
+  return toState(j);
 }
 
 // Задача того же вида уже идёт: возвращается она, вторая не запускается.
-export function startJob(userId: string, kind: string, run: () => Promise<Response>): JobState {
-  cleanup();
-  for (const j of jobs.values()) {
-    if (j.userId === userId && j.kind === kind && j.status === 'running') return j;
-  }
-  const job: JobState = { id: randomUUID(), userId, kind, status: 'running', startedAt: Date.now() };
-  jobs.set(job.id, job);
+export async function startJob(userId: string, kind: string, run: () => Promise<Response>): Promise<JobState> {
+  const running = await prisma.job.findFirst({
+    where: { userId, kind, status: 'running', startedAt: { gt: new Date(Date.now() - STUCK_MS) } },
+    orderBy: { startedAt: 'desc' },
+  });
+  if (running) return toState(running);
+
+  const job = await prisma.job.create({ data: { id: randomUUID(), userId, kind, status: 'running' } });
   void (async () => {
+    let status: JobState['status'] = 'error';
+    let httpStatus: number | null = null;
+    let result: unknown = null;
+    let error: string | null = null;
     try {
       const res = await run();
-      job.httpStatus = res.status;
-      job.result = await res.json().catch(() => null);
-      job.status = res.ok ? 'done' : 'error';
-      if (!res.ok) job.error = String((job.result as any)?.error ?? `HTTP ${res.status}`);
+      httpStatus = res.status;
+      result = await res.json().catch(() => null);
+      status = res.ok ? 'done' : 'error';
+      if (!res.ok) error = String((result as any)?.error ?? `HTTP ${res.status}`).slice(0, 500);
     } catch (e: any) {
-      job.status = 'error';
-      job.error = String(e?.message ?? e).slice(0, 500);
+      error = String(e?.message ?? e).slice(0, 500);
       await logError(userId, `фоновая задача: ${kind}`, e);
-    } finally {
-      job.finishedAt = Date.now();
+    }
+    try {
+      await prisma.job.update({
+        where: { id: job.id },
+        data: { status, httpStatus, error, result: result == null ? null : JSON.stringify(result).slice(0, 200_000), finishedAt: new Date() },
+      });
+    } catch (e: any) {
+      console.error('[jobs] не удалось сохранить результат задачи', job.id, e?.message ?? e);
     }
   })();
-  return job;
+  return toState(job);
 }
 
 // Заголовок X-Run-As-Job: 1 - запустить фоном и сразу вернуть id; без него - обычный синхронный ответ.
@@ -76,6 +98,6 @@ export function wantsJob(req: Request): boolean {
 
 export async function runMaybeAsJob(req: Request, userId: string, kind: string, run: () => Promise<Response>): Promise<Response> {
   if (!wantsJob(req)) return run();
-  const job = startJob(userId, kind, run);
+  const job = await startJob(userId, kind, run);
   return NextResponse.json({ jobId: job.id, status: job.status }, { status: 202 });
 }

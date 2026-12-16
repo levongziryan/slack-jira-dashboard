@@ -25,6 +25,7 @@ model User {
   promises      Promise[]
   analyzed      AnalyzedMessage[]
   errorLogs     ErrorLog[]
+  jobs          Job[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -209,4 +210,21 @@ model ErrorLog {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+// Фоновые задачи обновления (lib/jobs.ts): состояние хранится в базе и переживает перезапуск.
+model Job {
+  id         String    @id
+  userId     String
+  kind       String
+  status     String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  httpStatus Int?
+  result     String?
+  error      String?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind, status])
+  @@index([startedAt])
 }
