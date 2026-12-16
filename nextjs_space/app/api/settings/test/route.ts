@@ -5,6 +5,7 @@ import { getJiraConfig, getSheetsConfig, getSlackToken } from '@/lib/config';
 import { jiraFetch } from '@/lib/jira';
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
 import { displayName, getTgCreds, withTelegram } from '@/lib/telegram-client';
+import { getLlmConfig } from '@/lib/config';
 
 // Проверка подключения. Значения токенов в ответ не попадают.
 export async function POST(request: Request) {
@@ -31,10 +32,19 @@ export async function POST(request: Request) {
     }
     if (service === 'llm') {
       if (!(await llmConfigured(uid))) return NextResponse.json({ ok: false, detail: 'Ключ не задан' });
-      const res = await llmChatCompletion({ messages: [{ role: 'user', content: 'ok' }], max_tokens: 8 }, uid);
-      if (res.ok) return NextResponse.json({ ok: true, detail: 'ключ принят' });
-      const d: any = await res.json().catch(() => null);
-      return NextResponse.json({ ok: false, detail: `HTTP ${res.status}: ${String(d?.error?.message ?? '').slice(0, 160)}` });
+      // Проверяются обе модели: для обещаний и (если задана) для статусов и отчёта.
+      const cfgDefault = await getLlmConfig(uid);
+      const cfgReports = await getLlmConfig(uid, 'reports');
+      const models = [...new Set([cfgDefault?.model, cfgReports?.model].filter(Boolean))] as string[];
+      for (const [i, purpose] of (['default', 'reports'] as const).entries()) {
+        if (i === 1 && models.length < 2) break;
+        const res = await llmChatCompletion({ messages: [{ role: 'user', content: 'ok' }], max_tokens: 8 }, uid, purpose);
+        if (!res.ok) {
+          const d: any = await res.json().catch(() => null);
+          return NextResponse.json({ ok: false, detail: `${models[i]}: HTTP ${res.status}: ${String(d?.error?.message ?? '').slice(0, 140)}` });
+        }
+      }
+      return NextResponse.json({ ok: true, detail: `ключ принят, модели: ${models.join(', ')}` });
     }
     if (service === 'sheets') {
       const c = await getSheetsConfig(uid);

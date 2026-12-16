@@ -110,7 +110,7 @@ ${chunk.join('\n\n')}`;
         temperature: 0.1,
         max_tokens: 12000,
         response_format: { type: 'json_object' },
-      }, userId);
+      }, userId, 'reports');
 
       if (!llmRes.ok) {
         await logError(userId, 'jira/отчёт: LLM', `HTTP ${llmRes.status}`, await llmRes.text().catch(() => ''));

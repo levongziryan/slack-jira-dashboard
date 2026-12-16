@@ -62,10 +62,14 @@ export async function getJiraConfig(userId?: string): Promise<JiraConfig | null>
   };
 }
 
-export async function getLlmConfig(userId?: string): Promise<LlmConfig | null> {
+// purpose 'reports': статусы задач и недельный отчёт, своя модель (LLM_MODEL_REPORTS);
+// без неё используется общая модель LLM_MODEL.
+export async function getLlmConfig(userId?: string, purpose: 'default' | 'reports' = 'default'): Promise<LlmConfig | null> {
   const apiKey = await value(userId, 'ANTHROPIC_API_KEY');
   if (!apiKey) return null;
-  return { apiKey, model: (await value(userId, 'LLM_MODEL')) || 'claude-haiku-5-5' };
+  const base = (await value(userId, 'LLM_MODEL')) || 'claude-haiku-5-5';
+  const reports = purpose === 'reports' ? await value(userId, 'LLM_MODEL_REPORTS') : '';
+  return { apiKey, model: reports || base };
 }
 
 // Секрет для подписи ссылок. В production без NEXTAUTH_SECRET подпись была бы подделываемой.
