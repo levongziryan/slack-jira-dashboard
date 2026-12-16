@@ -2,9 +2,9 @@
 // Участники чатов этого не видят. Сеанс (строка StringSession) даёт полный доступ к аккаунту,
 // поэтому хранится в UserSetting зашифрованным, как остальные секреты, и в интерфейс не отдаётся.
 // Завершить сеанс можно кнопкой "Отключить" или в Telegram: Настройки -> Устройства.
-import { TelegramClient } from 'telegram';
-import { StringSession } from 'telegram/sessions';
-import { LogLevel } from 'telegram/extensions/Logger';
+// Всё из корня пакета: импорт подпутей ('telegram/sessions') давал вторую копию модуля,
+// и TelegramClient отвергал сеанс ("Only StringSession and StoreSessions are supported").
+import { TelegramClient, sessions } from 'telegram';
 import { getUserSettings, saveUserSettings } from '@/lib/settings';
 
 export type TgCreds = { apiId: number; apiHash: string; session: string; chats: string[] };
@@ -19,17 +19,17 @@ export async function getTgCreds(userId: string): Promise<TgCreds | null> {
 }
 
 export function makeClient(c: { apiId: number; apiHash: string }, session: string): TelegramClient {
-  const client = new TelegramClient(new StringSession(session), c.apiId, c.apiHash, {
+  const client = new TelegramClient(new sessions.StringSession(session), c.apiId, c.apiHash, {
     connectionRetries: 3,
     deviceModel: 'Slack Jira Dashboard',
     appVersion: '1.0',
   });
-  client.setLogLevel(LogLevel.ERROR);
+  client.setLogLevel('error' as Parameters<TelegramClient['setLogLevel']>[0]);
   return client;
 }
 
 export function sessionOf(client: TelegramClient): string {
-  return String((client.session as StringSession).save());
+  return String((client.session as InstanceType<typeof sessions.StringSession>).save());
 }
 
 // Подключиться по сохранённому сеансу, выполнить действие и закрыть соединение.
