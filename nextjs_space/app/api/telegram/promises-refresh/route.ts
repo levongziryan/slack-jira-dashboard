@@ -6,7 +6,8 @@ import { prisma } from '@/lib/prisma';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises } from '@/lib/promise-detect';
 import { displayName, getTgCreds, tgMessageLink, withTelegram } from '@/lib/telegram-client';
-import { getOwnerNames, getSyncSince } from '@/lib/config';
+import { getOwnerNames, getSuggestLevels, getSyncSince } from '@/lib/config';
+import { suggestOff } from '@/lib/suggest-levels';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
 import { requestUserId } from '@/lib/internal-auth';
@@ -30,6 +31,8 @@ async function refreshTelegram(uid: string): Promise<Response> {
   try {
     const creds = await getTgCreds(uid);
     if (!creds || !creds.session) return NextResponse.json({ ok: true, available: false, suggested: 0, analyzed: 0 });
+    const levels = await getSuggestLevels('telegram', uid);
+    if (suggestOff(levels)) return NextResponse.json({ ok: true, available: true, disabled: true, suggested: 0, analyzed: 0 });
     // Без выбранных чатов ничего не читаем: личные переписки не должны уходить на анализ без явного выбора.
     if (creds.chats.length === 0) return NextResponse.json({ ok: false, error: 'Выберите чаты в «Подключениях» (Telegram)' }, { status: 400 });
 
@@ -81,6 +84,7 @@ async function refreshTelegram(uid: string): Promise<Response> {
       fresh.map((m, i) => ({ i, where: `Telegram: ${m.chatTitle}`, author: m.author, date: m.date.toISOString(), text: m.text.slice(0, 1200) })),
       'telegram',
       uid,
+      levels,
     );
     if (det.error) {
       await logError(uid, 'telegram: анализ обещаний', det.error);

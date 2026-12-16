@@ -11,6 +11,7 @@ import { resolveSlackNames, SLACK_ID_RE } from '@/lib/slack-users';
 import { buildPermalink, getWorkspaceUrl } from '@/lib/slack-links';
 import { threadTsFromPermalink } from '@/lib/slack-sync';
 import { getOwnerNames } from '@/lib/config';
+import type { SuggestLevels } from '@/lib/suggest-levels';
 
 const MAX_THREADS = 15;
 const MAX_MESSAGES = 40;
@@ -26,6 +27,7 @@ export async function collectThreadIncoming(opts: {
   allowed: Set<string>;
   stopWords: string[];
   since?: Date | null;
+  levels: SuggestLevels;
 }): Promise<{ suggested: number; analyzed: number; threads: number; error?: string }> {
   const { uid, token, slackUserId, ownMatches, allowed, stopWords } = opts;
   const windowStart = Date.now() - WINDOW_DAYS * 86400000;
@@ -93,6 +95,7 @@ export async function collectThreadIncoming(opts: {
     })),
     'slack-thread',
     uid,
+    opts.levels,
   );
   if (det.error) return { suggested: 0, analyzed: fresh.length, threads: threads.size, error: det.error };
 

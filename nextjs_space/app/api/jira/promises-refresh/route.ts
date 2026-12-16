@@ -4,10 +4,11 @@ export const maxDuration = 300;
 import { NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import { prisma } from '@/lib/prisma';
-import { getJiraConfig, getSyncSince } from '@/lib/config';
+import { getJiraConfig, getSuggestLevels, getSyncSince } from '@/lib/config';
 import { searchIssues, jiraBaseUrl } from '@/lib/jira';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises, type DetectItem } from '@/lib/promise-detect';
+import { suggestOff } from '@/lib/suggest-levels';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
 import { requestUserId } from '@/lib/internal-auth';
@@ -27,6 +28,8 @@ async function refreshJiraPromises(uid: string): Promise<Response> {
   try {
     const cfg = await getJiraConfig(uid);
     if (!cfg) return NextResponse.json({ ok: true, available: false, suggested: 0, analyzed: 0 });
+    const levels = await getSuggestLevels('jira', uid);
+    if (suggestOff(levels)) return NextResponse.json({ ok: true, available: true, disabled: true, suggested: 0, analyzed: 0 });
 
     const proj = cfg.tasksProjects.length ? ` AND project in (${cfg.tasksProjects.join(',')})` : '';
     // Дата начала загрузки из настроек: задачи без изменений с этой даты и тексты раньше неё не берутся.
@@ -66,7 +69,7 @@ async function refreshJiraPromises(uid: string): Promise<Response> {
     if (fresh.length === 0) return NextResponse.json({ ok: true, available: true, suggested: 0, analyzed: 0 });
 
     const items: DetectItem[] = fresh.map((u, i) => ({ i, where: u.where, author: u.author, date: u.date, text: u.text }));
-    const det = await detectPromises(items, 'jira', uid);
+    const det = await detectPromises(items, 'jira', uid, levels);
     if (det.error) return NextResponse.json({ ok: false, error: det.error }, { status: 502 });
 
     let suggested = 0;

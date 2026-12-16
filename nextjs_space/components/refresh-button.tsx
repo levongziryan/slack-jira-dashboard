@@ -71,6 +71,9 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
       if (data?.available === false) {
         setConnected((c) => ({ ...c, jira: false }));
         toast.error('Jira не подключена. Подключите Jira в настройках платформы.');
+      } else if (data?.ok && data?.disabled) {
+        // предложения из Jira выключены в «Подключениях»: сообщение показывает обновление задач
+        onDone?.();
       } else if (data?.ok) {
         const n = data?.suggested ?? 0;
         toast.success(n > 0 ? `Jira обновлена: новых предложений ${n} (вкладка «Предложения»)` : (data?.analyzed ?? 0) > 0 ? `Jira обновлена: проверено текстов ${data.analyzed}, обязательств нет` : 'Jira обновлена, новых данных нет');
@@ -80,10 +83,23 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
       }
   }, [onDone]);
 
+  const runIssues = () => runJob('jira-issues:open', '/api/jira/issues', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'open' }),
+  });
+  const reportIssues = (r: JobResult) => {
+    if (r.ok) toast.success('Задачи Jira обновлены');
+    else toast.error(`Задачи Jira: ${r.data?.error ?? 'не удалось обновить'}`);
+  };
+
   const refreshJira = useCallback(async () => {
     setLoading('jira');
     try {
-      handleJira(await runJob('jira-promises', '/api/jira/promises-refresh', { method: 'POST' }));
+      const r = await runJob('jira-promises', '/api/jira/promises-refresh', { method: 'POST' });
+      // Предложения выключены: кнопка обновляет список открытых задач.
+      if (r.data?.disabled) reportIssues(await runIssues());
+      handleJira(r);
     } catch {
       toast.error('Ошибка сети');
     } finally {
@@ -95,6 +111,8 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
     const data = r.data;
     if (data?.available === false) {
       setConnected((c) => ({ ...c, telegram: false }));
+    } else if (data?.ok && data?.disabled) {
+      toast.info('Telegram: предложения выключены в «Подключениях»');
     } else if (data?.ok) {
       const n = data?.suggested ?? 0;
       toast.success(n > 0 ? `Telegram: новых предложений ${n} (вкладка «Предложения»)` : (data?.analyzed ?? 0) > 0 ? `Telegram: проверено сообщений ${data.analyzed}, обязательств нет` : 'Telegram: новых сообщений нет');
@@ -125,16 +143,13 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
       const [s, j, iss, t] = await Promise.all([
         runJob('slack-refresh', '/api/slack-refresh', { method: 'POST' }).catch(() => null),
         runJob('jira-promises', '/api/jira/promises-refresh', { method: 'POST' }).catch(() => null),
-        runJob('jira-issues:open', '/api/jira/issues', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'open' }),
-        }).catch(() => null),
+        runIssues().catch(() => null),
         tg,
       ]);
       if (s) handleSlack(s); else toast.error('Slack: ошибка сети');
       if (j) handleJira(j); else toast.error('Jira: ошибка сети');
       if (!iss || !iss.ok) toast.error(`Задачи Jira: ${iss?.data?.error ?? 'не удалось обновить'}`);
+      else if (j?.data?.disabled) toast.success('Задачи Jira обновлены');
       if (t) handleTelegram(t);
     } finally {
       setLoading(null);
