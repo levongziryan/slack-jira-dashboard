@@ -7,6 +7,7 @@ import { copyText } from '@/lib/clipboard';
 import { selfToI } from '@/lib/names';
 import { Pagination, usePagination } from '@/components/pagination';
 import { runJob } from '@/lib/run-job';
+import { useOwnerNames } from '@/lib/use-owner';
 
 interface Artifact { id: string; title: string; url: string; kind: string; source: string; date: string; author: string; isNew: boolean }
 interface Item {
@@ -19,9 +20,10 @@ interface Item {
 interface Issue { key: string; summary: string; status: string }
 
 const fmt = (iso: string) => (iso ? new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
-const full = (it: Item) => `${it.date}: ${selfToI(it.text)}`;
+const full = (it: Item, owner: string[]) => `${it.date}: ${selfToI(it.text, owner)}`;
 
 export function StatusesSection({ search }: { search: string }) {
+  const owner = useOwnerNames();
   const [issues, setIssues] = useState<Issue[]>([]);
   const [items, setItems] = useState<Record<string, Item>>({});
   const [baseUrl, setBaseUrl] = useState('');
@@ -82,7 +84,7 @@ export function StatusesSection({ search }: { search: string }) {
   };
 
   const copy = async (it: Item) => {
-    const text = edits[it.key] !== undefined ? `${it.date}: ${edits[it.key]}` : full(it);
+    const text = edits[it.key] !== undefined ? `${it.date}: ${edits[it.key]}` : full(it, owner);
     (await copyText(text)) ? toast.success('Статус скопирован') : toast.error('Не удалось скопировать');
   };
 
@@ -169,7 +171,7 @@ export function StatusesSection({ search }: { search: string }) {
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Статус от {it.date}</p>
                   <textarea
-                    value={edits[iss.key] ?? selfToI(it.text)}
+                    value={edits[iss.key] ?? selfToI(it.text, owner)}
                     onChange={(e) => setEdits((m) => ({ ...m, [iss.key]: e.target.value }))}
                     rows={3}
                     className="w-full resize-y rounded-md border bg-background p-2 text-sm"

@@ -101,6 +101,18 @@ export async function getSyncSince(service: 'slack' | 'jira' | 'telegram', userI
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+// Имя владельца дашборда для промптов и замены на «я»: варианты написания из настройки OWNER_NAME
+// (через запятую, первый основной), иначе имя учётной записи. Ничего не зашито в код.
+export async function getOwnerNames(userId?: string): Promise<{ primary: string; variants: string[] }> {
+  let raw = await value(userId, 'OWNER_NAME');
+  if (!raw) {
+    const uid = userId ?? (await ownerId());
+    if (uid) raw = (await prisma.user.findUnique({ where: { id: uid }, select: { name: true } }))?.name ?? '';
+  }
+  const variants = [...new Set(raw.split(',').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  return { primary: variants[0] ?? '', variants };
+}
+
 // Стоп-слова для мониторинга ожиданий в Slack (нижний регистр).
 export async function getStopWords(userId?: string): Promise<string[]> {
   return parseStopWords(await value(userId, 'SLACK_STOP_WORDS'));

@@ -7,9 +7,10 @@ import { copyText } from '@/lib/clipboard';
 import { selfToI } from '@/lib/names';
 import { SafeDate } from '@/components/safe-format';
 import { runJob } from '@/lib/run-job';
+import { useOwnerNames } from '@/lib/use-owner';
 
-async function copyStatus(text: string) {
-  const ok = await copyText(selfToI(text));
+async function copyStatus(text: string, owner: string[]) {
+  const ok = await copyText(selfToI(text, owner));
   if (ok) toast.success('Статус скопирован');
   else toast.error('Не удалось скопировать');
 }
@@ -38,6 +39,7 @@ interface Report {
 }
 
 export function WeeklyReportSection({ search }: { search: string }) {
+  const owner = useOwnerNames();
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -222,7 +224,7 @@ export function WeeklyReportSection({ search }: { search: string }) {
                                   <p className="flex-1 text-xs text-muted-foreground">📋 {issue.activity}</p>
                                   <button
                                     type="button"
-                                    onClick={() => copyStatus(issue.activity)}
+                                    onClick={() => copyStatus(issue.activity, owner)}
                                     title="Копировать статус"
                                     aria-label="Копировать статус"
                                     className="shrink-0 rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"

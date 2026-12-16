@@ -8,15 +8,15 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXTAUTH_URL || 'http://localhost:3000'),
-  title: 'Slack Трекер — Левон',
-  description: 'Трекер упоминаний и обещаний в Slack для Левона Гзиряна',
+  title: 'Трекер обещаний',
+  description: 'Трекер упоминаний и обещаний из Slack, Jira и Telegram',
   icons: {
     icon: '/favicon.svg',
     shortcut: '/favicon.svg',
     apple: '/icon-192.png',
   },
   openGraph: {
-    title: 'Slack Трекер — Левон',
+    title: 'Трекер обещаний',
     description: 'Трекер упоминаний и обещаний в Slack',
     images: ['/og-image.png'],
   },
