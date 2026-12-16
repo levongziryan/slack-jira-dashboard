@@ -75,7 +75,7 @@ async function slackPost(token: string, method: string, body: any): Promise<any>
 
 export type ReactionMaps = { done: Set<string>; queue: Set<string>; savedItems: SavedReactionItem[] };
 
-// Fetch every message Levon reacted to and bucket by Done / Queue (digits-only ts keys).
+// Fetch every message the owner reacted to and bucket by Done / Queue (digits-only ts keys).
 export async function fetchReactionMaps(token: string, userId: string): Promise<ReactionMaps> {
   const done = new Set<string>();
   const queue = new Set<string>();
@@ -138,7 +138,7 @@ export function reactionStateFor(
   return null;
 }
 
-// Add / remove a reaction AS Levon (used to reflect dashboard closes back to Slack).
+// Add / remove a reaction AS the owner (used to reflect dashboard closes back to Slack).
 export async function setSlackReaction(
   token: string,
   channel: string,

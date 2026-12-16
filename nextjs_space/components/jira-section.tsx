@@ -8,6 +8,7 @@ import { ExternalLink, User, Eye, PenTool, ChevronDown, AlertCircle, RefreshCw }
 import { toast } from 'sonner';
 import { SafeDate } from '@/components/safe-format';
 import { runJob } from '@/lib/run-job';
+import { useOwnerNames } from '@/lib/use-owner';
 
 type Role = 'assignee' | 'reporter' | 'watcher';
 type StatusFilter = 'open' | 'all';
@@ -53,6 +54,7 @@ function priorityColor(name: string) {
 }
 
 export function JiraSection({ search }: Props) {
+  const owner = useOwnerNames();
   const [role, setRole] = useState<Role>('assignee');
   const [issues, setIssues] = useState<JiraIssue[]>([]);
   const [total, setTotal] = useState(0);
@@ -232,10 +234,10 @@ export function JiraSection({ search }: Props) {
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-xs text-muted-foreground">{f.project?.name}</span>
                     {role !== 'assignee' && f.assignee && (
-                      <span className="text-xs text-muted-foreground">→ {shortName(f.assignee.displayName)}</span>
+                      <span className="text-xs text-muted-foreground">→ {shortName(f.assignee.displayName, owner)}</span>
                     )}
                     {role !== 'reporter' && f.reporter && (
-                      <span className="text-xs text-muted-foreground">от {shortName(f.reporter.displayName)}</span>
+                      <span className="text-xs text-muted-foreground">от {shortName(f.reporter.displayName, owner)}</span>
                     )}
                     {isOverdue && (
                       <span className="text-xs text-red-600 dark:text-red-400 font-medium">⚠ Просрочено ({f.duedate})</span>

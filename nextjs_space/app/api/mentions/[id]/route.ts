@@ -33,7 +33,7 @@ export async function PATCH(
     data.handledAt = handled ? new Date() : null;
     data.handledSource = handled ? 'manual' : null;
     if (handled) data.queued = false;
-    // Reflect close/reopen back to Slack via the Done emoji (Levon's convention).
+    // Reflect close/reopen back to Slack via the Done emoji (соглашение владельца).
     try {
       const token = await getOwnerConnectorToken({ service: 'SLACK' }, session.user.id);
       slackSynced = await setSlackReaction(token, existing.channelId, existing.ts, 'white_check_mark', handled);

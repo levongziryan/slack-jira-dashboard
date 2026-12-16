@@ -7,6 +7,7 @@ import { X, Loader2, KeyRound, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { ProjectMultiSelect, type ProjectOption } from '@/components/project-multiselect';
 import { TelegramLogin } from '@/components/telegram-login';
+import { resetOwnerNames } from '@/lib/use-owner';
 
 const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS'];
 const CHANNEL_KEY = 'SLACK_CHANNELS';
@@ -20,7 +21,7 @@ const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().to
 type Item = {
   key: string;
   label: string;
-  service: 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram';
+  service: 'profile' | 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram';
   secret: boolean;
   hint: string;
   set: boolean;
@@ -29,6 +30,7 @@ type Item = {
 };
 
 const SERVICES: { id: Item['service']; title: string; help: string }[] = [
+  { id: 'profile', title: 'Профиль', help: 'Ваше имя нужно модели, чтобы отличать ваши обещания от чужих, и для замены имени на «я» в статусах и отчёте. Укажите все написания, как вас видят в Slack, Jira и Telegram, через запятую: первое основное.' },
   { id: 'slack', title: 'Slack', help: 'User OAuth Token (xoxp-...) приложения Slack. Нужные права: search:read, reactions:read, reactions:write, users:read, team:read.' },
   { id: 'llm', title: 'Anthropic (анализ обязательств и отчёты)', help: 'API-ключ из console.anthropic.com. Без него не работают предложения обещаний и недельный отчёт.' },
   { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в PMD24HS-6163 это PMD24HS). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
@@ -141,6 +143,7 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
       setReset({});
       setResults({});
       toast.success('Сохранено');
+      resetOwnerNames();
       onSaved?.();
     } catch {
       toast.error('Ошибка сети');
@@ -294,7 +297,7 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                       {projectsAt && <span className="text-xs text-muted-foreground">в списке: {projects.length}</span>}
                     </div>
                   )}
-                  <div className="flex items-center gap-2">
+                  {svc.id !== 'profile' && <div className="flex items-center gap-2">
                     <button type="button" onClick={() => test(svc.id)} disabled={testing !== null || dirty}
                       title={dirty ? 'Сначала сохраните изменения' : undefined}
                       className="px-3 py-1.5 text-xs rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 transition">
@@ -306,7 +309,7 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                         <span className="break-all">{res.detail || (res.ok ? 'работает' : 'ошибка')}</span>
                       </span>
                     )}
-                  </div>
+                  </div>}
                 </section>
               );
             })

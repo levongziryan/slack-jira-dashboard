@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { getSlackChannels, getStopWords, getSyncSince } from '@/lib/config';
+import { getOwnerNames, getSlackChannels, getStopWords, getSyncSince } from '@/lib/config';
 import { hasStopWord } from '@/lib/stopwords';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { matchesRules, type Rule } from '@/lib/priority';
@@ -29,7 +29,7 @@ async function slackSearch(token: string, query: string, count = 50, page = 1) {
 type Commitment = { action: string; toWhom: string; condition: string; deadline: string; confidence: number };
 type LlmDiag = { configured: boolean; status?: number; error?: string; rawLength?: number; parsed?: number; kept?: number };
 
-// Analyze Levon's own messages and extract commitments (explicit + implied).
+// Анализ собственных сообщений владельца: явные и подразумеваемые обязательства.
 async function detectCommitments(
   msgs: { i: number; channel: string; text: string }[],
   userId?: string,
@@ -42,24 +42,25 @@ async function detectCommitments(
   if (msgs.length === 0) return { out: {}, diag };
   const today = new Date().toISOString().slice(0, 10);
 
-  const system = `Ты — ассистент Левона по управлению ожиданиями. Левон отвечает за то, чтобы все его обещания и взятые на себя задачи выполнялись на 100%.
-Тебе дают список сообщений, которые написал САМ Левон в Slack. Найди среди них те, где Левон берёт на себя обязательство или где "мяч на его стороне" — от него чего-то ждут.
+  const me = (await getOwnerNames(userId)).primary || 'пользователь';
+  const system = `Ты — ассистент пользователя ${me} по управлению ожиданиями. ${me} отвечает за то, чтобы все его обещания и взятые на себя задачи выполнялись на 100%.
+Тебе дают список сообщений, которые написал САМ ${me} в Slack. Найди среди них те, где ${me} берёт на себя обязательство или где "мяч на его стороне" — от него чего-то ждут.
 
 Обязательством считается не только прямое обещание, но и ПОДРАЗУМЕВАЕМОЕ:
 - Прямые: "сделаю", "посмотрю", "проверю", "напишу", "подготовлю", "скину", "вернусь к тебе", "уточню", "разберусь", "согласую".
 - Договорённости: "давай", "ок, сделаем", "договорились", "возьму на себя", "я займусь".
-- Подразумеваемые: Левон соглашается с планом, задаёт уточняющий вопрос перед тем как сделать, говорит "как освобожусь", обещает отчитаться/дать фидбэк — всё, где после его сообщения дальнейший шаг за ним.
+- Подразумеваемые: ${me} соглашается с планом, задаёт уточняющий вопрос перед тем как сделать, говорит "как освобожусь", обещает отчитаться/дать фидбэк — всё, где после его сообщения дальнейший шаг за ним.
 
 НЕ включай: простые ответы без действия, вопросы без обязательства, чужие задачи, благодарности, сообщения где он просто делится инфой.
 
 Сегодня: ${today}. Если в сообщении есть явный срок — верни его как YYYY-MM-DD, иначе пустая строка. Относительные сроки ("завтра", "к пятнице", "на след неделе") переведи в дату от сегодня. Поле condition — при каком условии наступает действие ("когда освобожусь", "после релиза"), иначе пусто. Поле toWhom — кому адресовано обязательство (имя/роль из контекста) или название канала, если адресат неясен.
 
 Ответь строго JSON без markdown:
-{"promises":[{"i":<номер сообщения>,"action":"краткая формулировка что Левон должен сделать","toWhom":"кому","condition":"условие или пусто","deadline":"YYYY-MM-DD или пусто","confidence":0.0-1.0}]}
+{"promises":[{"i":<номер сообщения>,"action":"краткая формулировка что ${me} должен сделать","toWhom":"кому","condition":"условие или пусто","deadline":"YYYY-MM-DD или пусто","confidence":0.0-1.0}]}
 Включай только пункты с confidence >= 0.5. Если обязательств нет — верни {"promises":[]}.`;
 
   const userContent =
-    'Сообщения Левона:\n' +
+    `Сообщения ${me}:\n` +
     msgs.map((m) => `[${m.i}] (#${m.channel}) ${m.text}`).join('\n');
 
   try {
@@ -155,7 +156,7 @@ async function refreshSlack(uid: string): Promise<Response> {
   }
 
   try {
-    // 1) Mentions of Levon
+    // 1) Упоминания владельца
     const allowed = new Set(await getSlackChannels(uid));
     // Дата начала загрузки из настроек: в поиск Slack добавляется after: (день до даты, т.к. after исключает сам день).
     const syncSince = await getSyncSince('slack', uid);
@@ -210,7 +211,7 @@ async function refreshSlack(uid: string): Promise<Response> {
       if (!knownMentionIds.has(ts)) newMentions++;
     }
 
-    // 2) Levon's own messages -> detect commitments (promises)
+    // 2) Собственные сообщения владельца -> обязательства (обещания)
     const ownData = await slackSearchIn(token, `from:<@${userId}>${afterQ}`, allowed);
     const ownMatches: any[] = (ownData?.ok ? ownData?.messages?.matches ?? [] : []).filter((m: any) => !hasStopWord(m?.text, stopWords));
 

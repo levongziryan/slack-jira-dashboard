@@ -10,6 +10,7 @@ import { slackToPlain } from '@/lib/promote';
 import { resolveSlackNames, SLACK_ID_RE } from '@/lib/slack-users';
 import { buildPermalink, getWorkspaceUrl } from '@/lib/slack-links';
 import { threadTsFromPermalink } from '@/lib/slack-sync';
+import { getOwnerNames } from '@/lib/config';
 
 const MAX_THREADS = 15;
 const MAX_MESSAGES = 40;
@@ -80,11 +81,12 @@ export async function collectThreadIncoming(opts: {
     .slice(0, MAX_MESSAGES);
   if (fresh.length === 0) return { suggested: 0, analyzed: 0, threads: threads.size, error: scopeError || undefined };
 
+  const me = (await getOwnerNames(uid)).primary || 'владелец';
   const names = await resolveSlackNames(token, [...new Set(fresh.map((m) => m.user).filter((u) => SLACK_ID_RE.test(u)))]);
   const det = await detectPromises(
     fresh.map((m, i) => ({
       i,
-      where: `#${m.channel} (тред, где участвует Левон)`,
+      where: `#${m.channel} (тред, где участвует ${me})`,
       author: names.get(m.user) ?? m.user,
       date: new Date(Number(m.ts) * 1000).toISOString(),
       text: slackToPlain(m.text).slice(0, 700),

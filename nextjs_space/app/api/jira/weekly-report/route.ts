@@ -9,6 +9,7 @@ import { readCache, writeCache } from '@/lib/jira-cache';
 import { personalize } from '@/lib/names';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
+import { getOwnerNames } from '@/lib/config';
 
 interface ReportIssue {
   key: string;
@@ -43,7 +44,8 @@ async function generate(userId: string, days: number): Promise<NextResponse> {
       ...(i.recentComments ?? []).map((c: any) => c.author),
       ...(i.recentChanges ?? []).map((c: any) => c.author),
     ]).filter(Boolean))];
-    const fix = (t: string) => personalize(t ?? '', peopleNames);
+    const owner = await getOwnerNames(userId);
+    const fix = (t: string) => personalize(t ?? '', peopleNames, owner.variants);
 
     // Prepare structured data for LLM — ALL comments per issue, not just the last
     const issueBlocks = issues.map((i: any) => {
@@ -97,7 +99,7 @@ async function generate(userId: string, days: number): Promise<NextResponse> {
 - activity: итоговый статус за период по ВСЕМ комментариям (3-5 предложений утвердительным языком, перечисляя все существенные пункты)
 - nextAction: конкретный план следующих шагов, вытекающий из комментариев
 
-ИМЕНА: если действие совершил Левон Гзирян, пиши от первого лица («я»), а не по имени. Остальных людей пиши в виде «И.Фамилия» (например, «Т.Тажетдинов»), без полного имени.
+ИМЕНА: если действие совершил ${owner.primary || 'автор отчёта'}, пиши от первого лица («я»), а не по имени. Остальных людей пиши в виде «И.Фамилия» (например, «Т.Тажетдинов»), без полного имени.
 
 Ответь строго в JSON:
 {"sections":[{"project":"","issues":[{"key":"","summary":"","status":"","statusChange":"","activity":"","nextAction":""}]}]}

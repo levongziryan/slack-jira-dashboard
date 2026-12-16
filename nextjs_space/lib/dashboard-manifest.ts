@@ -1,9 +1,9 @@
 export const manifest = {
   title: 'Slack трекер',
-  eyebrow: 'Levon Gziryan · Slack трекер',
+  eyebrow: 'Трекер обещаний',
   subtitle: 'Метрики по упоминаниям и обещаниям.',
   theme: 'auto' as const,
-  sources: [{ id: 'slack', label: 'Slack · devteam-24h.slack.com' }],
+  sources: [{ id: 'slack', label: 'Slack' }],
   tiles: [
     {
       id: 'kpi_active',

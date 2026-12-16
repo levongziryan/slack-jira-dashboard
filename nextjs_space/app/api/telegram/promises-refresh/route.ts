@@ -7,14 +7,13 @@ import { prisma } from '@/lib/prisma';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises } from '@/lib/promise-detect';
 import { displayName, getTgCreds, tgMessageLink, withTelegram } from '@/lib/telegram-client';
-import { getSyncSince } from '@/lib/config';
+import { getOwnerNames, getSyncSince } from '@/lib/config';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
 
 const MAX_PER_RUN = 40;
 const PER_CHAT = 100;
 const WINDOW_DAYS = 14;
-const ME = 'Левон Гзирян';
 
 // Обещания из выбранных чатов Telegram: мои и входящие. Сообщения начиная с даты начала загрузки Telegram,
 // без даты - за последние 14 дней. Из каждого чата не больше 100 последних сообщений.
@@ -37,6 +36,7 @@ async function refreshTelegram(uid: string): Promise<Response> {
     const twoWeeks = Date.now() - WINDOW_DAYS * 86400000;
     const since = await getSyncSince('telegram', uid);
     const fromMs = since ? since.getTime() : twoWeeks;
+    const ME = (await getOwnerNames(uid)).primary || 'Я';
     const wanted = new Set(creds.chats);
 
     const msgs: Msg[] = await withTelegram(uid, async (client) => {

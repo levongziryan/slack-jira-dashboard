@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Slack Трекер — Левон',
+    name: 'Трекер обещаний',
     short_name: 'SlackTracker',
     description: 'Трекер упоминаний и обещаний в Slack',
     start_url: '/',

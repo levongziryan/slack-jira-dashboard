@@ -1,5 +1,6 @@
 // Поиск обещаний и договорённостей в тексте (описания и комментарии Jira, входящие сообщения Slack).
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
+import { getOwnerNames } from '@/lib/config';
 
 export type DetectKind = 'jira' | 'slack-incoming' | 'slack-thread' | 'telegram';
 export type DetectItem = { i: number; where: string; author: string; date: string; text: string };
@@ -12,9 +13,8 @@ export type Detected = {
   confidence: number;
 };
 
-const ME = 'Левон Гзирян';
-
-function systemPrompt(kind: DetectKind, today: string): string {
+// Имя владельца берётся из настройки "Ваше имя" (getOwnerNames), в коде не зашито.
+function systemPrompt(kind: DetectKind, today: string, ME: string): string {
   const source = kind === 'jira'
     ? `Тебе дают тексты из задач Jira (описание и комментарии), в которых участвует ${ME}: он постановщик, исполнитель или наблюдатель. У каждого текста указан автор и задача.`
     : kind === 'telegram'
@@ -75,6 +75,7 @@ export async function detectPromises(
   if (items.length === 0) return { out, okIdx };
   if (!(await llmConfigured(userId))) return { out, okIdx, error: 'Ключ Anthropic не задан' };
   const today = new Date().toISOString().slice(0, 10);
+  const me = (await getOwnerNames(userId)).primary || 'пользователь дашборда';
   const errors: string[] = [];
 
   for (let from = 0; from < items.length; from += CHUNK) {
@@ -87,7 +88,7 @@ export async function detectPromises(
     for (const maxTokens of [3000, 6000]) {
       try {
         const res = await llmChatCompletion({
-          messages: [{ role: 'system', content: systemPrompt(kind, today) }, { role: 'user', content }],
+          messages: [{ role: 'system', content: systemPrompt(kind, today, me) }, { role: 'user', content }],
           max_tokens: maxTokens,
           response_format: { type: 'json_object' },
         }, userId);
