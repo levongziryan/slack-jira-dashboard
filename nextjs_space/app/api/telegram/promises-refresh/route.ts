@@ -113,6 +113,7 @@ async function refreshTelegram(uid: string): Promise<Response> {
           toWhom: incoming ? 'мне' : d.who || m.chatTitle,
           author: m.out ? '' : m.author,
           action: d.action,
+          why: d.why,
           condition: d.condition,
           deadline: d.deadline,
           status: 'suggested',

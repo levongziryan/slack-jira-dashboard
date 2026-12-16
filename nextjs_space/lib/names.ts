@@ -52,7 +52,7 @@ export function selfToI(text: string, owner?: string[]): string {
   return out;
 }
 
-function isSelfName(name: string, owner?: string[]): boolean {
+export function isSelfName(name: string, owner?: string[]): boolean {
   const n = name.toLowerCase();
   return ownerPairs(owner).some(([a, b]) => n.includes(a.toLowerCase().slice(0, 4)) && n.includes(b.toLowerCase().slice(0, 4)));
 }

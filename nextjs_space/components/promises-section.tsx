@@ -24,6 +24,7 @@ interface PromiseRow {
   deadline: string;
   status: string;
   sourceText: string;
+  why?: string;
   permalink: string;
   priority: boolean;
   note: string;
@@ -199,6 +200,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               {p?.condition && (
                 <p className="text-xs text-muted-foreground mb-1">Условие: {p.condition}</p>
               )}
+              {isSuggested && p?.why && <p className="text-xs text-muted-foreground mb-1">Почему: {p.why}</p>}
               {p?.sourceText && (
                 <details className="mt-1">
                   <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground">Исходное сообщение</summary>
@@ -257,6 +259,13 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
             <div className="mt-2 flex flex-wrap gap-1.5">
               <button onClick={() => toggleStatus(p.id, 'active')} className={`${suggestBtn} text-green-600`} title="Перенести в активные">
                 <Check className="h-3.5 w-3.5" />Принять
+              </button>
+              <button
+                onClick={() => toggleStatus(p.id, 'completed')}
+                className={suggestBtn}
+                title={promiseSource(p) === 'slack' ? 'Обещание уже выполнено: перенести в выполненные и поставить ✅ на сообщение в Slack' : 'Обещание уже выполнено: перенести в выполненные'}
+              >
+                <Check className="h-3.5 w-3.5" />Уже сделано
               </button>
               <button onClick={() => toggleStatus(p.id, 'rejected', 'not_promise')} className={`${suggestBtn} text-red-600`} title="Модель ошиблась: в сообщении нет обещания">
                 <X className="h-3.5 w-3.5" />Не обещание

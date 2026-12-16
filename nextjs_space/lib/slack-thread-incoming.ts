@@ -125,6 +125,7 @@ export async function collectThreadIncoming(opts: {
         toWhom: 'мне',
         author: names.get(m.user) ?? m.user,
         action: d.action,
+        why: d.why,
         condition: d.condition,
         deadline: d.deadline,
         status: 'suggested',
