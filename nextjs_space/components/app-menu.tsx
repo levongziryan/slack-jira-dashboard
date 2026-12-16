@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { KeyRound, LogOut, Palette, ScrollText, Settings, SlidersHorizontal } from 'lucide-react';
+import { BellOff, KeyRound, LogOut, Palette, ScrollText, Settings, SlidersHorizontal } from 'lucide-react';
 
 // Одна кнопка настроек в шапке вместо пяти иконок без подписей.
 // На телефоне меню открывается нижним листом, на компьютере - выпадающим списком под кнопкой.
@@ -14,6 +14,7 @@ export function AppMenu({
   recentErrors,
   onConnections,
   onPriorities,
+  onSuggestRules,
   onAppearance,
   onErrors,
   onSignOut,
@@ -21,6 +22,7 @@ export function AppMenu({
   recentErrors: number;
   onConnections: () => void;
   onPriorities: () => void;
+  onSuggestRules: () => void;
   onAppearance: () => void;
   onErrors: () => void;
   onSignOut: () => void;
@@ -48,6 +50,7 @@ export function AppMenu({
   const items: Item[] = [
     { key: 'conn', label: 'Подключения', hint: 'Slack, Jira, Telegram, модель, таблица', icon: <KeyRound className="h-4 w-4" />, onClick: pick(onConnections) },
     { key: 'prio', label: 'Приоритеты', hint: 'Избранные каналы, люди, треды', icon: <SlidersHorizontal className="h-4 w-4" />, onClick: pick(onPriorities) },
+    { key: 'mute', label: 'Не предлагать', hint: 'Каналы и люди без предложений', icon: <BellOff className="h-4 w-4" />, onClick: pick(onSuggestRules) },
     { key: 'look', label: 'Оформление', hint: 'Тема, цвета, шрифт', icon: <Palette className="h-4 w-4" />, onClick: pick(onAppearance) },
     // Журнал - справочный раздел: без красной отметки, только число в подписи.
     { key: 'log', label: 'Журнал ошибок', hint: recentErrors > 0 ? `Ошибок за сутки: ${recentErrors}` : 'Ошибки системы за 30 дней', icon: <ScrollText className="h-4 w-4" />, onClick: pick(onErrors) },

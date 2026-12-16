@@ -9,6 +9,7 @@ import { searchIssues, jiraBaseUrl } from '@/lib/jira';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises, type DetectItem } from '@/lib/promise-detect';
 import { suggestOff } from '@/lib/suggest-levels';
+import { isMuted, loadSuggestRules } from '@/lib/suggest-rules';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
 import { requestUserId } from '@/lib/internal-auth';
@@ -65,7 +66,8 @@ async function refreshJiraPromises(uid: string): Promise<Response> {
     }
 
     const done = await loadAnalyzedSet(uid, units.map((u) => u.aid));
-    const fresh = units.filter((u) => !done.set.has(u.aid)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_PER_RUN);
+    const muteRules = await loadSuggestRules(uid, 'jira');
+    const fresh = units.filter((u) => !done.set.has(u.aid) && !isMuted(muteRules, { channelId: u.project, author: u.author })).sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_PER_RUN);
     if (fresh.length === 0) return NextResponse.json({ ok: true, available: true, suggested: 0, analyzed: 0 });
 
     const items: DetectItem[] = fresh.map((u, i) => ({ i, where: u.where, author: u.author, date: u.date, text: u.text }));
@@ -89,6 +91,7 @@ async function refreshJiraPromises(uid: string): Promise<Response> {
           channel: u.key,
           channelId: u.project,
           toWhom: incoming ? 'мне' : d.who || u.key,
+          author: u.author,
           action: d.action,
           condition: d.condition,
           deadline: d.deadline,

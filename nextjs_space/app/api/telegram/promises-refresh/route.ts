@@ -8,6 +8,7 @@ import { detectPromises } from '@/lib/promise-detect';
 import { displayName, getTgCreds, tgMessageLink, withTelegram } from '@/lib/telegram-client';
 import { getOwnerNames, getSuggestLevels, getSyncSince } from '@/lib/config';
 import { suggestOff } from '@/lib/suggest-levels';
+import { isMuted, loadSuggestRules } from '@/lib/suggest-rules';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
 import { requestUserId } from '@/lib/internal-auth';
@@ -74,8 +75,9 @@ async function refreshTelegram(uid: string): Promise<Response> {
 
     const aid = (m: Msg) => `TG-${m.chatId}-${m.id}`;
     const seen = await loadAnalyzedSet(uid, msgs.map(aid));
+    const muteRules = await loadSuggestRules(uid, 'telegram');
     const fresh = msgs
-      .filter((m) => !seen.set.has(aid(m)))
+      .filter((m) => !seen.set.has(aid(m)) && !isMuted(muteRules, { channelId: m.chatId, author: m.out ? '' : m.author }))
       .sort((a, b) => b.date.getTime() - a.date.getTime())
       .slice(0, MAX_PER_RUN);
     if (fresh.length === 0) return NextResponse.json({ ok: true, available: true, suggested: 0, analyzed: 0, read: msgs.length });
@@ -109,6 +111,7 @@ async function refreshTelegram(uid: string): Promise<Response> {
           channel: m.chatTitle,
           channelId: m.chatId,
           toWhom: incoming ? 'мне' : d.who || m.chatTitle,
+          author: m.out ? '' : m.author,
           action: d.action,
           condition: d.condition,
           deadline: d.deadline,

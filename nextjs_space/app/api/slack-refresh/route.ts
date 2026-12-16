@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getOwnerNames, getSlackChannels, getStopWords, getSyncSince, getSuggestLevels } from '@/lib/config';
+import { isMuted, loadSuggestRules } from '@/lib/suggest-rules';
 import { hasStopWord } from '@/lib/stopwords';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { matchesRules, type Rule } from '@/lib/priority';
@@ -162,6 +163,7 @@ async function refreshSlack(uid: string): Promise<Response> {
     // Дата начала загрузки из настроек: в поиск Slack добавляется after: (день до даты, т.к. after исключает сам день).
     const syncSince = await getSyncSince('slack', uid);
     const levels = await getSuggestLevels('slack', uid);
+    const muteRules = await loadSuggestRules(uid, 'slack');
     const afterQ = syncSince ? ` after:${new Date(syncSince.getTime() - 86400000).toISOString().slice(0, 10)}` : '';
     const sinceTs = syncSince ? syncSince.getTime() / 1000 : 0;
     const searchData = await slackSearchIn(token, `<@${userId}>${afterQ}`, allowed);
@@ -228,7 +230,7 @@ async function refreshSlack(uid: string): Promise<Response> {
     const notSuggested = ownMatches.filter((m) => m?.ts && m?.text && !existingSet.has(`S-${m.ts}`));
     // Сообщения, уже отправленные на анализ (даже без найденных обязательств), повторно не анализируем.
     const analyzedStore = await loadAnalyzedSet(uid, notSuggested.map((m) => String(m.ts)));
-    const fresh = notSuggested.filter((m) => !analyzedStore.set.has(String(m.ts)));
+    const fresh = notSuggested.filter((m) => !analyzedStore.set.has(String(m.ts)) && !isMuted(muteRules, { channelId: m?.channel?.id }));
     // cap LLM input
     const minMine = levels.mine;
     // Предложения из моих сообщений выключены: ничего не отправляем на анализ и не помечаем проанализированным.
@@ -478,7 +480,7 @@ async function refreshSlack(uid: string): Promise<Response> {
       });
       const incAids = ms.map((m) => `SI-${m.ts}`);
       const seen = await loadAnalyzedSet(uid, incAids);
-      const freshIn = ms.filter((m) => !seen.set.has(`SI-${m.ts}`) && m.text.trim().length >= 15 && !hasStopWord(m.text, stopWords)).slice(0, 40);
+      const freshIn = ms.filter((m) => !seen.set.has(`SI-${m.ts}`) && m.text.trim().length >= 15 && !hasStopWord(m.text, stopWords) && !isMuted(muteRules, m)).slice(0, 40);
       if (freshIn.length > 0) {
         const det = await detectPromises(
           freshIn.map((m, i) => ({ i, where: `#${m.channel}`, author: m.author, date: m.datetime.toISOString(), text: slackToPlain(m.text).slice(0, 700) })),
@@ -502,6 +504,7 @@ async function refreshSlack(uid: string): Promise<Response> {
                 channel: m.channel,
                 channelId: m.channelId,
                 toWhom: 'мне',
+                author: m.author,
                 action: d.action,
                 condition: d.condition,
                 deadline: d.deadline,
@@ -526,7 +529,7 @@ async function refreshSlack(uid: string): Promise<Response> {
     // 5) Входящие обещания из тредов, где я писал, но меня не тегнули.
     let threadIncoming = { suggested: 0, analyzed: 0, threads: 0 } as { suggested: number; analyzed: number; threads: number; error?: string };
     if (levels.incoming !== null) try {
-      threadIncoming = await collectThreadIncoming({ uid, token, slackUserId: userId, ownMatches, allowed, stopWords, since: syncSince, levels });
+      threadIncoming = await collectThreadIncoming({ uid, token, slackUserId: userId, ownMatches, allowed, stopWords, since: syncSince, levels, muteRules });
       incomingSuggested += threadIncoming.suggested;
     } catch (e: any) {
       threadIncoming.error = String(e?.message ?? e).slice(0, 200);

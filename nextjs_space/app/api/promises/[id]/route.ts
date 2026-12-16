@@ -26,7 +26,14 @@ export async function PATCH(
     data.deleted = deleted;
     data.deletedAt = deleted ? new Date() : null;
   }
-  if (body.status !== undefined) data.status = body.status;
+  if (body.rejectReason !== undefined && !['not_promise', 'not_relevant'].includes(body.rejectReason)) {
+    return NextResponse.json({ error: 'Неверная причина отклонения' }, { status: 400 });
+  }
+  if (body.status !== undefined) {
+    data.status = body.status;
+    // причина хранится только у отклонённых
+    data.rejectReason = body.status === 'rejected' ? body.rejectReason ?? '' : '';
+  }
   if (body.action !== undefined) data.action = body.action;
   if (body.toWhom !== undefined) data.toWhom = body.toWhom;
   if (body.condition !== undefined) data.condition = body.condition;
