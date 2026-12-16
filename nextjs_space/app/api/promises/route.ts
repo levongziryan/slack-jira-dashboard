@@ -20,10 +20,16 @@ export async function GET(request: Request) {
 
   // completedSource 'saved' = сообщение перенесено в "Отложенные" (пин), в обещаниях не показываем
   const where: any = { userId: session.user.id, status, deleted: false, AND: [{ OR: [{ completedSource: null }, { completedSource: { not: 'saved' } }] }] };
-  // Источник кодируется префиксом id: J-/JI- Jira, T-/TI- Telegram, S-/SI-/P-/PB- Slack; входящие: JI-, SI-, TI-.
+  // Источник кодируется префиксом id: J-/JI- Jira, T-/TI- Telegram, S-/SI-/PB-/PM- Slack, P- вручную
+  // (старые P- со ссылкой на slack.com - из Slack); входящие: JI-, SI-, TI-.
   if (source === 'jira') where.AND.push({ id: { startsWith: 'J' } });
   else if (source === 'telegram') where.AND.push({ id: { startsWith: 'T' } });
-  else if (source === 'slack') where.AND.push({ NOT: { id: { startsWith: 'J' } } }, { NOT: { id: { startsWith: 'T' } } });
+  else if (source === 'manual') where.AND.push({ id: { startsWith: 'P-' } }, { NOT: { permalink: { contains: 'slack.com' } } });
+  else if (source === 'slack') where.AND.push(
+    { NOT: { id: { startsWith: 'J' } } },
+    { NOT: { id: { startsWith: 'T' } } },
+    { OR: [{ NOT: { id: { startsWith: 'P-' } } }, { permalink: { contains: 'slack.com' } }] },
+  );
   else if (source === 'incoming') where.AND.push({ OR: [{ id: { startsWith: 'JI-' } }, { id: { startsWith: 'SI-' } }, { id: { startsWith: 'TI-' } }] });
   if (channel) where.channel = channel;
   if (to) where.toWhom = { contains: to, mode: 'insensitive' };

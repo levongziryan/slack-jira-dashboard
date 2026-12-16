@@ -7,6 +7,8 @@ import { SlackMarkdown } from '@/components/slack-markdown';
 import { ExternalLink, Loader2, RotateCcw, Trash2, MessageSquare, ListChecks } from 'lucide-react';
 import { SafeDate } from '@/components/safe-format';
 import { toast } from 'sonner';
+import { promiseSource, SOURCE_CLASS, SOURCE_LABEL } from '@/lib/promise-source';
+import { displayChannel } from '@/lib/channel-label';
 
 interface MentionRow {
   id: string;
@@ -118,9 +120,9 @@ export function TrashSection({ search, reloadToken, onChange }: Props) {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1 flex-wrap">
                 <span className="flex items-center gap-0.5 text-xs font-semibold text-primary"><ListChecks className="h-3 w-3" />Обещание</span>
-                <span className="font-mono text-xs font-bold text-muted-foreground">{p?.id ?? ''}</span>
-                <span className="text-xs text-muted-foreground">→ {p?.toWhom ?? ''}</span>
-                <span className="text-xs text-muted-foreground">#{p?.channel ?? ''}</span>
+                <span className={`rounded px-1.5 text-xs font-semibold ${SOURCE_CLASS[promiseSource(p)]}`}>{SOURCE_LABEL[promiseSource(p)]}</span>
+                {p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">→ {p.toWhom}</span>}
+                {p?.channel?.trim() && p.channel.trim() !== p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">{displayChannel(p.channel)}</span>}
               </div>
               <p className="text-sm font-medium text-foreground">{p?.action ?? ''}</p>
               <p className="text-xs text-muted-foreground mt-1">
