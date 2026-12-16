@@ -73,13 +73,12 @@ export async function detectPromises(
     : kind === 'slack-mine' ? { mine: allLevels.mine, incoming: null }
     : allLevels;
   if (items.length === 0 || suggestOff(levels)) return { out, okIdx };
-  const minConfidence = Math.min(levels.mine ?? 1, levels.incoming ?? 1);
   if (!(await llmConfigured(userId))) return { out, okIdx, error: 'Ключ Anthropic не задан' };
   const today = new Date().toISOString().slice(0, 10);
   const owner = await getOwnerNames(userId);
   const me = owner.primary || 'пользователь дашборда';
   const promptSettings = settings ?? await loadPromptSettings(userId);
-  const system = buildSystemPrompt(kind, today, me, minConfidence, promptSettings);
+  const system = buildSystemPrompt(kind, today, me, promptSettings);
   const errors: string[] = [];
 
   for (let from = 0; from < items.length; from += CHUNK) {
@@ -105,9 +104,11 @@ export async function detectPromises(
       }
     }
     if (found === null) { errors.push(lastErr); continue; }
-    chunk.forEach((m) => okIdx.add(m.i));
+    // Модель отвечает по каждому номеру. Сообщение без ответа не помечаем, оно уйдёт на анализ снова.
+    const answered = new Set(found.map((p) => p?.i));
+    chunk.forEach((m) => { if (answered.has(m.i)) okIdx.add(m.i); });
     for (const p of found) {
-      if (typeof p?.i !== 'number' || !p?.action) continue;
+      if (typeof p?.i !== 'number' || p.promise === false || !p?.action) continue;
       const item = chunk.find((m) => m.i === p.i);
       if (!item) continue;
       const direction = p.direction === 'incoming' ? 'incoming' : 'mine';
