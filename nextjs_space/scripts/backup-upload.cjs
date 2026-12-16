@@ -2,6 +2,9 @@
 // Запуск на сервере: pg_dump ... | docker exec -i dashboard-app-1 node scripts/backup-upload.cjs <имя файла>
 // Адрес и секрет скрипта берутся из настроек первого пользователя (раздел "Google-таблица"),
 // секрет расшифровывается тем же ключом, что и в приложении (lib/crypto.ts).
+// Файл шифруется паролем из настройки BACKUP_PASSPHRASE в формате openssl:
+//   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in X.dump.enc -out X.dump
+// Без пароля файл на Диск не отправляется.
 // Ошибка пишется в журнал ошибок дашборда и в код выхода.
 const crypto = require('crypto');
 const { PrismaClient } = require('@prisma/client');
@@ -23,6 +26,16 @@ function decrypt(payload) {
     return null;
   }
 }
+// Совместимо с `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256`:
+// "Salted__" + соль 8 байт + шифротекст; ключ и IV из PBKDF2-SHA256.
+const ITER = 200000;
+function encryptOpenssl(buf, pass) {
+  const salt = crypto.randomBytes(8);
+  const kiv = crypto.pbkdf2Sync(pass, salt, ITER, 48, 'sha256');
+  const c = crypto.createCipheriv('aes-256-cbc', kiv.subarray(0, 32), kiv.subarray(32, 48));
+  return Buffer.concat([Buffer.from('Salted__'), salt, c.update(buf), c.final()]);
+}
+
 function readStdin() {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -41,8 +54,15 @@ async function main() {
   const user = await prisma.user.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } });
   if (!user) throw new Error('Нет пользователей');
   const rows = await prisma.userSetting.findMany({
-    where: { userId: user.id, key: { in: ['SHEETS_WEBHOOK_URL', 'SHEETS_WEBHOOK_TOKEN'] } },
+    where: { userId: user.id, key: { in: ['SHEETS_WEBHOOK_URL', 'SHEETS_WEBHOOK_TOKEN', 'BACKUP_PASSPHRASE'] } },
   });
+  const passRow = rows.find((r) => r.key === 'BACKUP_PASSPHRASE')?.value;
+  const pass = passRow ? decrypt(passRow) : null;
+  if (!pass) {
+    const msg = 'Бэкап не отправлен: задайте пароль шифрования бэкапа (Подключения, раздел Google-таблица)';
+    await prisma.errorLog.create({ data: { id: crypto.randomUUID(), userId: user.id, source: 'бэкап на Google Диск', message: msg } }).catch(() => {});
+    throw new Error(msg);
+  }
   const url = (rows.find((r) => r.key === 'SHEETS_WEBHOOK_URL')?.value || process.env.SHEETS_WEBHOOK_URL || '').trim();
   const tokenRow = rows.find((r) => r.key === 'SHEETS_WEBHOOK_TOKEN')?.value;
   const token = (tokenRow ? decrypt(tokenRow) : process.env.SHEETS_WEBHOOK_TOKEN) || '';
@@ -50,7 +70,7 @@ async function main() {
 
   const res = await fetch(url, {
     method: 'POST',
-    body: JSON.stringify({ token, action: 'backup', name, data: data.toString('base64') }),
+    body: JSON.stringify({ token, action: 'backup', name: `${name}.enc`, data: encryptOpenssl(data, pass).toString('base64') }),
     redirect: 'follow',
     signal: AbortSignal.timeout(120000),
   });
@@ -68,7 +88,7 @@ async function main() {
     }).catch(() => {});
     throw new Error(reason);
   }
-  console.log(`OK ${name} ${data.length} байт, на Диске копий: ${out.kept ?? '?'}`);
+  console.log(`OK ${name}.enc ${data.length} байт (зашифровано), на Диске копий: ${out.kept ?? '?'}`);
 }
 
 main()
