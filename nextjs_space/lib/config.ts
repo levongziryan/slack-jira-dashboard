@@ -114,6 +114,11 @@ export async function getOwnerNames(userId?: string): Promise<{ primary: string;
   return { primary: variants[0] ?? '', variants };
 }
 
+// "Что для меня обещание": уточнение пользователя для модели.
+export async function getPromiseDefinition(userId?: string): Promise<string> {
+  return value(userId, 'PROMISE_DEFINITION');
+}
+
 // Какие обещания предлагать из источника и с какой уверенностью модели.
 export async function getSuggestLevels(source: 'slack' | 'jira' | 'telegram', userId?: string): Promise<SuggestLevels> {
   const src = source.toUpperCase() as 'SLACK' | 'JIRA' | 'TELEGRAM';

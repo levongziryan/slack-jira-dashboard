@@ -167,6 +167,7 @@ model Promise {
   threadTs   String?
   completedSource String?
   author       String @default("") // автор исходного сообщения (для входящих)
+  why          String @default("") // пояснение модели, почему это обещание
   rejectReason String @default("") // "not_promise" | "not_relevant" | "rule", пусто: не указана
   deleted    Boolean  @default(false)
   deletedAt  DateTime?

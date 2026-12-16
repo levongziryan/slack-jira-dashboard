@@ -24,6 +24,7 @@ interface PromiseRow {
   deadline: string;
   status: string;
   sourceText: string;
+  why?: string;
   permalink: string;
   priority: boolean;
   note: string;
@@ -199,6 +200,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               {p?.condition && (
                 <p className="text-xs text-muted-foreground mb-1">Условие: {p.condition}</p>
               )}
+              {isSuggested && p?.why && <p className="text-xs text-muted-foreground mb-1">Почему: {p.why}</p>}
               {p?.sourceText && (
                 <details className="mt-1">
                   <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground">Исходное сообщение</summary>

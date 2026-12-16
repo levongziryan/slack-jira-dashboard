@@ -219,6 +219,23 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                       </select>
                       <p className="mt-0.5 text-xs text-muted-foreground">Действует на сообщения, которые ещё не проверялись.</p>
                     </div>
+                  ) : it.key === 'PROMISE_DEFINITION' ? (
+                    <div key={it.key}>
+                      <label className="text-xs text-muted-foreground">{it.label}</label>
+                      <textarea
+                        rows={4}
+                        maxLength={2000}
+                        value={draft[it.key] ?? (it.set && !reset[it.key] ? it.preview : '')}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setDraft({ ...draft, [it.key]: v });
+                          setReset({ ...reset, [it.key]: v.trim() === '' && it.source === 'user' });
+                        }}
+                        placeholder={it.hint}
+                        className="mt-0.5 w-full px-3 py-1.5 text-sm rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                      <p className="mt-0.5 text-xs text-muted-foreground">Модель также учитывает ваши последние решения: принятые предложения и отметки «Не обещание».</p>
+                    </div>
                   ) : it.key === TG_CHATS_KEY ? (
                     <div key={it.key}>
                       <label className="text-xs text-muted-foreground">{it.label}</label>

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getOwnerNames, getSlackChannels, getStopWords, getSyncSince, getSuggestLevels } from '@/lib/config';
 import { isMuted, loadSuggestRules } from '@/lib/suggest-rules';
+import { displayChannel } from '@/lib/channel-label';
 import { hasStopWord } from '@/lib/stopwords';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { matchesRules, type Rule } from '@/lib/priority';
@@ -11,7 +12,7 @@ import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { ensureCompletedPromise } from '@/lib/promote';
 import { backfillChannelNames, backfillLoginNames, resolveSlackNames, SLACK_ID_RE, backfillAuthorNames, backfillTextMentions, normalizePeople } from '@/lib/slack-users';
 import { backfillPermalinks, buildPermalink, getWorkspaceUrl } from '@/lib/slack-links';
-import { llmChatCompletion, llmConfigured } from '@/lib/llm';
+import { withSlackContext } from '@/lib/slack-context';
 import { detectPromises } from '@/lib/promise-detect';
 import { slackToPlain } from '@/lib/promote';
 import { collectThreadIncoming } from '@/lib/slack-thread-incoming';
@@ -25,97 +26,6 @@ async function slackSearch(token: string, query: string, count = 50, page = 1) {
     { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
   );
   return res.json();
-}
-
-type Commitment = { action: string; toWhom: string; condition: string; deadline: string; confidence: number };
-type LlmDiag = { configured: boolean; status?: number; error?: string; rawLength?: number; parsed?: number; kept?: number };
-
-// Анализ собственных сообщений владельца: явные и подразумеваемые обязательства.
-async function detectCommitments(
-  msgs: { i: number; channel: string; text: string }[],
-  userId: string,
-  minConfidence: number,
-): Promise<{ out: Record<number, Commitment>; diag: LlmDiag }> {
-  const diag: LlmDiag = { configured: await llmConfigured(userId) };
-  if (!diag.configured) {
-    diag.error = 'Ключ Anthropic не задан';
-    return { out: {}, diag };
-  }
-  if (msgs.length === 0) return { out: {}, diag };
-  const today = new Date().toISOString().slice(0, 10);
-
-  const me = (await getOwnerNames(userId)).primary || 'пользователь';
-  const system = `Ты — ассистент пользователя ${me} по управлению ожиданиями. ${me} отвечает за то, чтобы все его обещания и взятые на себя задачи выполнялись на 100%.
-Тебе дают список сообщений, которые написал САМ ${me} в Slack. Найди среди них те, где ${me} берёт на себя обязательство или где "мяч на его стороне" — от него чего-то ждут.
-
-Обязательством считается не только прямое обещание, но и ПОДРАЗУМЕВАЕМОЕ:
-- Прямые: "сделаю", "посмотрю", "проверю", "напишу", "подготовлю", "скину", "вернусь к тебе", "уточню", "разберусь", "согласую".
-- Договорённости: "давай", "ок, сделаем", "договорились", "возьму на себя", "я займусь".
-- Подразумеваемые: ${me} соглашается с планом, задаёт уточняющий вопрос перед тем как сделать, говорит "как освобожусь", обещает отчитаться/дать фидбэк — всё, где после его сообщения дальнейший шаг за ним.
-
-НЕ включай: простые ответы без действия, вопросы без обязательства, чужие задачи, благодарности, сообщения где он просто делится инфой.
-
-Сегодня: ${today}. Если в сообщении есть явный срок — верни его как YYYY-MM-DD, иначе пустая строка. Относительные сроки ("завтра", "к пятнице", "на след неделе") переведи в дату от сегодня. Поле condition — при каком условии наступает действие ("когда освобожусь", "после релиза"), иначе пусто. Поле toWhom — кому адресовано обязательство (имя/роль из контекста) или название канала, если адресат неясен.
-
-Ответь строго JSON без markdown:
-{"promises":[{"i":<номер сообщения>,"action":"краткая формулировка что ${me} должен сделать","toWhom":"кому","condition":"условие или пусто","deadline":"YYYY-MM-DD или пусто","confidence":0.0-1.0}]}
-Включай только пункты с confidence >= ${minConfidence}. Если обязательств нет — верни {"promises":[]}.`;
-
-  const userContent =
-    `Сообщения ${me}:\n` +
-    msgs.map((m) => `[${m.i}] (#${m.channel}) ${m.text}`).join('\n');
-
-  try {
-    // Пустой ответ (например, модель потратила лимит токенов не на текст) повторяем один раз с большим лимитом.
-    let data: any = null;
-    let raw = '';
-    for (const maxTokens of [4000, 8000]) {
-      const res = await llmChatCompletion({
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: userContent },
-        ],
-        max_tokens: maxTokens,
-        response_format: { type: 'json_object' },
-      }, userId);
-      diag.status = res.status;
-      data = await res.json();
-      if (!res.ok) {
-        diag.error = `HTTP ${res.status}: ${String(data?.error?.message ?? JSON.stringify(data)).slice(0, 300)}`;
-        console.error('[slack-refresh] LLM error:', diag.error);
-        return { out: {}, diag };
-      }
-      raw = String(data?.choices?.[0]?.message?.content ?? '');
-      if (raw.trim()) break;
-    }
-    if (!raw.trim()) {
-      const m = data?._meta ?? {};
-      diag.error = `пустой ответ модели (stop_reason=${m.stop_reason ?? '?'}, блоки: ${(m.block_types ?? []).join(',') || 'нет'}, токенов: ${m.output_tokens ?? '?'})`;
-      console.error('[slack-refresh] LLM empty:', diag.error);
-      return { out: {}, diag };
-    }
-    diag.rawLength = raw.length;
-    const parsed = JSON.parse(raw);
-    diag.parsed = (parsed?.promises ?? []).length;
-    const out: Record<number, Commitment> = {};
-    for (const p of parsed?.promises ?? []) {
-      if (typeof p?.i !== 'number' || (p?.confidence ?? 0) < minConfidence) continue;
-      if (!p?.action) continue;
-      out[p.i] = {
-        action: String(p.action),
-        toWhom: String(p.toWhom ?? ''),
-        condition: String(p.condition ?? ''),
-        deadline: /^\d{4}-\d{2}-\d{2}$/.test(p.deadline ?? '') ? p.deadline : '',
-        confidence: Number(p.confidence ?? 0),
-      };
-    }
-    diag.kept = Object.keys(out).length;
-    return { out, diag };
-  } catch (e: any) {
-    diag.error = `${e?.name ?? 'Error'}: ${String(e?.message ?? e).slice(0, 300)}`;
-    console.error('[slack-refresh] LLM call/parse failed:', diag.error);
-    return { out: {}, diag };
-  }
 }
 
 // Поиск с учётом выбранных каналов: если список задан, берём до трёх страниц результатов и оставляем только сообщения из него.
@@ -239,24 +149,28 @@ async function refreshSlack(uid: string): Promise<Response> {
       ts: m.ts,
       channelId: m?.channel?.id ?? '',
       channel: m?.channel?.name ?? m?.channel?.id ?? '',
-      text: String(m.text).slice(0, 600),
+      text: String(m.text).slice(0, 700),
       permalink: m?.permalink ?? '',
       threadTs: m?.thread_ts ?? threadTsFromPermalink(m?.permalink ?? ''),
     }));
 
     let suggested = 0;
-    let llmDiag: LlmDiag | null = null;
+    let llmDiag: { error?: string; kept: number } | null = null;
     let analyzedMarked = 0;
     let analyzedStoreError: string | null = analyzedStore.error ?? null;
     if (minMine !== null && toAnalyze.length > 0) {
-      const detected = await detectCommitments(
-        toAnalyze.map((m) => ({ i: m.idx, channel: m.channel, text: m.text })),
+      const prepared = await withSlackContext(token, toAnalyze);
+      const me = (await getOwnerNames(uid)).primary;
+      const detected = await detectPromises(
+        toAnalyze.map((m, i) => ({
+          i, where: displayChannel(m.channel), author: me, date: new Date(parseFloat(m.ts) * 1000).toISOString(), ...prepared[i],
+        })),
+        'slack-mine',
         uid,
-        minMine,
+        levels,
       );
-      llmDiag = detected.diag;
-      const detections = detected.out;
-      for (const [iStr, det] of Object.entries(detections)) {
+      llmDiag = { error: detected.error, kept: Object.keys(detected.out).length };
+      for (const [iStr, det] of Object.entries(detected.out)) {
         const m = toAnalyze[Number(iStr)];
         if (!m) continue;
         const id = `S-${m.ts}`;
@@ -270,8 +184,9 @@ async function refreshSlack(uid: string): Promise<Response> {
             datetime: new Date(parseFloat(m.ts) * 1000),
             channel: m.channel,
             channelId: m.channelId,
-            toWhom: det.toWhom || m.channel,
+            toWhom: det.who || m.channel,
             action: det.action,
+            why: det.why,
             condition: det.condition,
             deadline: det.deadline,
             status: 'suggested',
@@ -284,9 +199,9 @@ async function refreshSlack(uid: string): Promise<Response> {
         });
         suggested++;
       }
-      // Помечаем как проанализированные только после успешного ответа LLM, иначе при сбое повторим попытку.
-      if (!detected.diag.error) {
-        const marked = await markAnalyzed(uid, toAnalyze.map((m) => String(m.ts)));
+      // Помечаем как проанализированные только тексты с успешным ответом модели, остальные повторим.
+      if (detected.okIdx.size > 0) {
+        const marked = await markAnalyzed(uid, toAnalyze.filter((_, i) => detected.okIdx.has(i)).map((m) => String(m.ts)));
         analyzedMarked = marked.saved;
         if (marked.error) analyzedStoreError = marked.error;
       }
@@ -506,6 +421,7 @@ async function refreshSlack(uid: string): Promise<Response> {
                 toWhom: 'мне',
                 author: m.author,
                 action: d.action,
+                why: d.why,
                 condition: d.condition,
                 deadline: d.deadline,
                 status: 'suggested',

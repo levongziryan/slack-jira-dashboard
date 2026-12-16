@@ -93,6 +93,7 @@ async function refreshJiraPromises(uid: string): Promise<Response> {
           toWhom: incoming ? 'мне' : d.who || u.key,
           author: u.author,
           action: d.action,
+          why: d.why,
           condition: d.condition,
           deadline: d.deadline,
           status: 'suggested',

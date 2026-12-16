@@ -7,6 +7,7 @@ import { SUGGEST_PATTERN } from '@/lib/suggest-levels';
 // У настроек SUGGEST_* в hint хранится значение по умолчанию (его же показывает форма).
 export const SETTING_DEFS = {
   OWNER_NAME: { secret: false, service: 'profile', label: 'Ваше имя и фамилия (варианты написания через запятую, первый основной)', pattern: /^[\p{L} .,'-]{2,200}$/u, hint: 'Иван Петров, Ivan Petrov' },
+  PROMISE_DEFINITION: { secret: false, service: 'profile', label: 'Что для меня обещание (уточнение для модели)', pattern: /^[\s\S]{1,2000}$/, hint: 'Например: считать обещанием, если я назвал срок или результат ждёт заказчик. Не считать договорённости о созвонах.' },
   SLACK_USER_TOKEN: { secret: true, service: 'slack', label: 'Slack User OAuth Token', pattern: /^xoxp-[A-Za-z0-9-]{10,}$/, hint: 'xoxp-...' },
   SLACK_CHANNELS: { secret: false, service: 'slack', label: 'Каналы для мониторинга (пусто: все)', pattern: /^[CGDM][A-Z0-9]{6,}(\s*,\s*[CGDM][A-Z0-9]{6,})*$/i, hint: 'выберите из списка' },
   SLACK_STOP_WORDS: { secret: false, service: 'slack', label: 'Стоп-слова: сообщения с ними не учитываются при поиске ожиданий (через запятую)', pattern: /^[\s\S]{1,2000}$/, hint: 'например: дайджест, ежедневный отчёт' },

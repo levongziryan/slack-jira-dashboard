@@ -1,45 +1,37 @@
-// Поиск обещаний и договорённостей в тексте (описания и комментарии Jira, входящие сообщения Slack).
+// Поиск обещаний в текстах Slack, Jira и Telegram. Единая точка для всех источников, промпт в lib/promise-prompt.ts.
+import { prisma } from '@/lib/prisma';
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
-import { getOwnerNames } from '@/lib/config';
+import { getOwnerNames, getPromiseDefinition } from '@/lib/config';
+import { isSelfName } from '@/lib/names';
+import { buildSystemPrompt, buildUserContent, type DetectItem, type DetectKind, type PromptSettings } from '@/lib/promise-prompt';
 import { suggestOff, type SuggestLevels } from '@/lib/suggest-levels';
 
-export type DetectKind = 'jira' | 'slack-incoming' | 'slack-thread' | 'telegram';
-export type DetectItem = { i: number; where: string; author: string; date: string; text: string };
+export type { DetectItem, DetectKind } from '@/lib/promise-prompt';
 export type Detected = {
   direction: 'mine' | 'incoming';
   who: string;        // кто обещает (для incoming) или кому обещаю (для mine)
   action: string;
   condition: string;
   deadline: string;   // YYYY-MM-DD или пусто
+  why: string;        // почему это обещание, показывается на карточке
   confidence: number;
 };
 
-// Имя владельца берётся из настройки "Ваше имя" (getOwnerNames), в коде не зашито.
-function systemPrompt(kind: DetectKind, today: string, ME: string, minConfidence: number): string {
-  const source = kind === 'jira'
-    ? `Тебе дают тексты из задач Jira (описание и комментарии), в которых участвует ${ME}: он постановщик, исполнитель или наблюдатель. У каждого текста указан автор и задача.`
-    : kind === 'telegram'
-    ? `Тебе дают сообщения из чатов Telegram, в которых участвует ${ME}. У каждого сообщения указан автор и чат.`
-    : kind === 'slack-thread'
-    ? `Тебе дают сообщения Slack других людей из тредов, в которых участвует ${ME} (он писал в этом треде), но в самих сообщениях его не тегнули.`
-    : `Тебе дают сообщения Slack других людей, в которых тегнули ${ME}.`;
-  const directions = kind === 'jira' || kind === 'telegram'
-    ? `Найди два вида обязательств:
-- "mine": ${ME} (автор текста - он, либо в тексте явно сказано, что задачу делает он) обещает или берёт на себя действие.
-- "incoming": другой человек обещает или договаривается что-то сделать для ${ME} или по задаче, где ${ME} ждёт результат (постановщик или исполнитель). Автор текста - не ${ME}.`
-    : `Найди только "incoming": человек обещает, берёт на себя или договаривается что-то сделать для ${ME} или по вопросу, который тот ждёт. Если в сообщении только просьба к ${ME} или информация без обещания автора, не включай его.`;
-  return `Ты помогаешь ${ME} выровнять ожидания: ничего не должно потеряться.
-${source}
-${directions}
-
-Обязательством считается явное обещание ("сделаю", "подготовим", "вернусь с ответом", "до пятницы пришлём"), договорённость ("договорились", "ок, сделаем") и подразумеваемое ("возьму в работу", "узнаю и напишу"). Не включай: общие рассуждения, вопросы, благодарности, статусы о том, что уже сделано, чужие задачи без связи с ${ME}.
-
-Сегодня: ${today}. Срок верни как YYYY-MM-DD, иначе пустая строка. Относительные сроки переводи в дату от сегодня.
-Поля: who - для mine кому обещано (имя или роль, иначе пусто), для incoming кто обещает (Имя Фамилия как в тексте); action - короткая формулировка действия без лишних слов (для incoming начни с имени: "Ручан: подготовит доступ"); condition - условие или пусто.
-
-Ответь строго JSON без markdown. Внутри строк не используй двойные кавычки (заменяй на «ёлочки») и переводы строк.\nФормат:
-{"promises":[{"i":<номер>,"direction":"mine|incoming","who":"","action":"","condition":"","deadline":"","confidence":0.0-1.0}]}
-Только confidence >= ${minConfidence}. Если обязательств нет: {"promises":[]}.`;
+// Определение пользователя и его последние решения: принятые предложения и отклонённые как "Не обещание".
+// Отклонённые без причины и "Не актуально" в примеры не попадают: это не ошибки модели.
+export async function loadPromptSettings(userId: string): Promise<PromptSettings> {
+  const auto = { OR: ['S-', 'SI-', 'J-', 'JI-', 'T-', 'TI-'].map((p) => ({ id: { startsWith: p } })) };
+  const pick = (where: object, take: number) => prisma.promise.findMany({
+    where: { userId, sourceText: { not: '' }, ...auto, ...where },
+    orderBy: { updatedAt: 'desc' }, take, select: { sourceText: true },
+  });
+  const [definition, accepted, rejected] = await Promise.all([
+    getPromiseDefinition(userId),
+    pick({ status: { in: ['active', 'completed'] }, deleted: false }, 10),
+    pick({ status: 'rejected', rejectReason: 'not_promise' }, 20),
+  ]);
+  const short = (xs: { sourceText: string }[]) => xs.map((x) => x.sourceText.slice(0, 250));
+  return { definition, examples: { accepted: short(accepted), notPromise: short(rejected) } };
 }
 
 // Достаёт объект с обещаниями из ответа модели. Если JSON целиком невалиден (частая причина: двойные кавычки внутри текста),
@@ -72,29 +64,33 @@ export async function detectPromises(
   kind: DetectKind,
   userId: string,
   allLevels: SuggestLevels,
+  settings?: PromptSettings, // по умолчанию из базы
 ): Promise<{ out: Record<number, Detected>; okIdx: Set<number>; error?: string }> {
   const out: Record<number, Detected> = {};
   const okIdx = new Set<number>();
-  // В сообщениях других людей из Slack ищем только входящие обещания.
-  const levels: SuggestLevels = kind === 'slack-incoming' || kind === 'slack-thread' ? { mine: null, incoming: allLevels.incoming } : allLevels;
+  // В своих сообщениях Slack ищем только мои обещания, в чужих только входящие.
+  const levels: SuggestLevels = kind === 'slack-incoming' || kind === 'slack-thread' ? { mine: null, incoming: allLevels.incoming }
+    : kind === 'slack-mine' ? { mine: allLevels.mine, incoming: null }
+    : allLevels;
   if (items.length === 0 || suggestOff(levels)) return { out, okIdx };
   const minConfidence = Math.min(levels.mine ?? 1, levels.incoming ?? 1);
   if (!(await llmConfigured(userId))) return { out, okIdx, error: 'Ключ Anthropic не задан' };
   const today = new Date().toISOString().slice(0, 10);
-  const me = (await getOwnerNames(userId)).primary || 'пользователь дашборда';
+  const owner = await getOwnerNames(userId);
+  const me = owner.primary || 'пользователь дашборда';
+  const promptSettings = settings ?? await loadPromptSettings(userId);
+  const system = buildSystemPrompt(kind, today, me, minConfidence, promptSettings);
   const errors: string[] = [];
 
   for (let from = 0; from < items.length; from += CHUNK) {
     const chunk = items.slice(from, from + CHUNK);
-    const content = chunk
-      .map((m) => `[${m.i}] ${m.where} | ${m.author} | ${m.date.slice(0, 10)}\n${m.text}`)
-      .join('\n\n');
+    const content = buildUserContent(chunk);
     let found: any[] | null = null;
     let lastErr = '';
-    for (const maxTokens of [3000, 6000]) {
+    for (const maxTokens of [6000, 12000]) {
       try {
         const res = await llmChatCompletion({
-          messages: [{ role: 'system', content: systemPrompt(kind, today, me, minConfidence) }, { role: 'user', content }],
+          messages: [{ role: 'system', content: system }, { role: 'user', content }],
           max_tokens: maxTokens,
           response_format: { type: 'json_object' },
         }, userId);
@@ -112,8 +108,14 @@ export async function detectPromises(
     chunk.forEach((m) => okIdx.add(m.i));
     for (const p of found) {
       if (typeof p?.i !== 'number' || !p?.action) continue;
-      if (!chunk.some((m) => m.i === p.i)) continue;
+      const item = chunk.find((m) => m.i === p.i);
+      if (!item) continue;
       const direction = p.direction === 'incoming' ? 'incoming' : 'mine';
+      // Обещать может только автор текста: чужой текст не бывает моим обещанием, и наоборот.
+      if (kind === 'jira' || kind === 'telegram') {
+        const byMe = item.author === me || isSelfName(item.author, owner.variants);
+        if (item.author && byMe !== (direction === 'mine')) continue;
+      }
       const min = levels[direction];
       if (min === null || Number(p.confidence ?? 0) < min) continue;
       out[p.i] = {
@@ -122,6 +124,7 @@ export async function detectPromises(
         action: String(p.action),
         condition: String(p.condition ?? ''),
         deadline: /^\d{4}-\d{2}-\d{2}$/.test(p.deadline ?? '') ? p.deadline : '',
+        why: String(p.why ?? '').slice(0, 300),
         confidence: Number(p.confidence ?? 0),
       };
     }
