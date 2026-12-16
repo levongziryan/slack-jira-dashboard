@@ -49,7 +49,8 @@ export function AppMenu({
     { key: 'conn', label: 'Подключения', hint: 'Slack, Jira, Telegram, модель, таблица', icon: <KeyRound className="h-4 w-4" />, onClick: pick(onConnections) },
     { key: 'prio', label: 'Приоритеты', hint: 'Избранные каналы, люди, треды', icon: <SlidersHorizontal className="h-4 w-4" />, onClick: pick(onPriorities) },
     { key: 'look', label: 'Оформление', hint: 'Тема, цвета, шрифт', icon: <Palette className="h-4 w-4" />, onClick: pick(onAppearance) },
-    { key: 'log', label: 'Журнал ошибок', hint: recentErrors > 0 ? `За сутки: ${recentErrors}` : 'Ошибки системы за 30 дней', icon: <ScrollText className="h-4 w-4" />, badge: recentErrors, onClick: pick(onErrors) },
+    // Журнал - справочный раздел: без красной отметки, только число в подписи.
+    { key: 'log', label: 'Журнал ошибок', hint: recentErrors > 0 ? `Ошибок за сутки: ${recentErrors}` : 'Ошибки системы за 30 дней', icon: <ScrollText className="h-4 w-4" />, onClick: pick(onErrors) },
     { key: 'out', label: 'Выйти', hint: '', icon: <LogOut className="h-4 w-4" />, danger: true, onClick: pick(onSignOut) },
   ];
 
@@ -84,7 +85,6 @@ export function AppMenu({
         aria-expanded={open}
       >
         <Settings className="h-4 w-4" />
-        {recentErrors > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-destructive" />}
       </button>
       {open && (
         <>
