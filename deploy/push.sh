@@ -28,6 +28,8 @@ git fetch -q origin master
 git reset -q --hard origin/master
 cp deploy/docker-compose.prod.yml docker-compose.prod.yml
 docker compose -f docker-compose.prod.yml up -d --build app </dev/null
+# автодеплой не будет пересобирать этот же коммит
+git rev-parse HEAD > .deployed-sha
 echo "Версия на сервере: $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
 REMOTE
 echo "Готово: VPS обновлён из master"
