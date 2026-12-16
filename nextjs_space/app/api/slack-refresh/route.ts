@@ -1,6 +1,5 @@
 export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { getOwnerNames, getSlackChannels, getStopWords, getSyncSince } from '@/lib/config';
 import { hasStopWord } from '@/lib/stopwords';
@@ -17,6 +16,7 @@ import { slackToPlain } from '@/lib/promote';
 import { collectThreadIncoming } from '@/lib/slack-thread-incoming';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
+import { requestUserId } from '@/lib/internal-auth';
 
 async function slackSearch(token: string, query: string, count = 50, page = 1) {
   const res = await fetch(
@@ -132,9 +132,9 @@ async function slackSearchIn(token: string, query: string, allowed: Set<string>)
 }
 
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const appUid = session.user.id;
+  // сессия браузера или внутренний вызов автообновления
+  const appUid = await requestUserId(req);
+  if (!appUid) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   return runMaybeAsJob(req, appUid, 'slack-refresh', () => refreshSlack(appUid));
 }
 

@@ -12,6 +12,8 @@ import { resetOwnerNames } from '@/lib/use-owner';
 const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS'];
 const CHANNEL_KEY = 'SLACK_CHANNELS';
 const TG_CHATS_KEY = 'TELEGRAM_CHATS';
+// Частота автообновления канала, минуты; пусто - выключено.
+const AUTO_REFRESH_OPTIONS: [string, string][] = [['', 'Выключено'], ['15', 'Каждые 15 минут'], ['30', 'Каждые 30 минут'], ['60', 'Каждый час'], ['120', 'Каждые 2 часа'], ['240', 'Каждые 4 часа']];
 // Сеанс Telegram задаётся только входом, в форме его нет.
 const HIDDEN_KEYS = ['TELEGRAM_SESSION'];
 // Даты начала загрузки (ГГГГ-ММ-ДД) редактируются полем выбора даты.
@@ -188,7 +190,23 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                 <section key={svc.id} className="space-y-2">
                   <h3 className="text-sm font-semibold text-foreground">{svc.title}</h3>
                   <p className="text-xs text-muted-foreground">{svc.help}</p>
-                  {rows.map((it) => it.key === TG_CHATS_KEY ? (
+                  {rows.map((it) => it.key.startsWith('AUTO_REFRESH_') ? (
+                    <div key={it.key}>
+                      <label className="text-xs text-muted-foreground">{it.label}</label>
+                      <select
+                        value={draft[it.key] ?? (it.set && !reset[it.key] ? it.preview : '')}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (!v) { setDraft({ ...draft, [it.key]: '' }); setReset({ ...reset, [it.key]: it.source === 'user' }); }
+                          else { setDraft({ ...draft, [it.key]: v }); setReset({ ...reset, [it.key]: false }); }
+                        }}
+                        className="mt-0.5 w-full px-3 py-1.5 text-sm rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                      >
+                        {AUTO_REFRESH_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Сервер обновляет сам, даже когда дашборд закрыт. Проверка раз в 5 минут.</p>
+                    </div>
+                  ) : it.key === TG_CHATS_KEY ? (
                     <div key={it.key}>
                       <label className="text-xs text-muted-foreground">{it.label}</label>
                       <ProjectMultiSelect

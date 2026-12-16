@@ -3,7 +3,6 @@ export const maxDuration = 300;
 
 import { NextResponse } from 'next/server';
 import { createHash } from 'crypto';
-import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { getJiraConfig, getSyncSince } from '@/lib/config';
 import { searchIssues, jiraBaseUrl } from '@/lib/jira';
@@ -11,15 +10,16 @@ import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises, type DetectItem } from '@/lib/promise-detect';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
+import { requestUserId } from '@/lib/internal-auth';
 
 const MAX_PER_RUN = 40;
 const clean = (t: string) => (t ?? '').replace(/\{code[^}]*\}[\s\S]*?\{code\}/g, ' ').replace(/\s+/g, ' ').trim();
 
 // Обещания и договорённости из открытых задач Jira (проекты из настроек), где я постановщик, исполнитель или наблюдатель.
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const uid = session.user.id;
+  // сессия браузера или внутренний вызов автообновления
+  const uid = await requestUserId(req);
+  if (!uid) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   return runMaybeAsJob(req, uid, 'jira-promises', () => refreshJiraPromises(uid));
 }
 

@@ -2,7 +2,6 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 import { NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { detectPromises } from '@/lib/promise-detect';
@@ -10,6 +9,7 @@ import { displayName, getTgCreds, tgMessageLink, withTelegram } from '@/lib/tele
 import { getOwnerNames, getSyncSince } from '@/lib/config';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
+import { requestUserId } from '@/lib/internal-auth';
 
 const MAX_PER_RUN = 40;
 const PER_CHAT = 100;
@@ -18,9 +18,9 @@ const WINDOW_DAYS = 14;
 // Обещания из выбранных чатов Telegram: мои и входящие. Сообщения начиная с даты начала загрузки Telegram,
 // без даты - за последние 14 дней. Из каждого чата не больше 100 последних сообщений.
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const uid = session.user.id;
+  // сессия браузера или внутренний вызов автообновления
+  const uid = await requestUserId(req);
+  if (!uid) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   return runMaybeAsJob(req, uid, 'telegram-promises', () => refreshTelegram(uid));
 }
 
