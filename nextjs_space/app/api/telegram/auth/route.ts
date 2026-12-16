@@ -21,6 +21,9 @@ const HUMAN: Record<string, string> = {
   PHONE_CODE_INVALID: 'Неверный код',
   PHONE_CODE_EXPIRED: 'Код устарел, запросите новый',
   PASSWORD_HASH_INVALID: 'Неверный облачный пароль',
+  PASSWORD_EMPTY: 'Введите облачный пароль',
+  AUTH_USER_CANCEL: 'Вход прерван, попробуйте ещё раз',
+  SESSION_PASSWORD_NEEDED: 'Нужен облачный пароль Telegram',
   FLOOD_WAIT: 'Слишком много попыток, подождите и повторите',
   API_ID_INVALID: 'Неверные api_id или api_hash',
 };
@@ -113,12 +116,18 @@ export async function POST(request: Request) {
     const client = makeClient(creds, p.session);
     try {
       await client.connect();
-      let failure: Error | null = null;
-      await client.signInWithPassword(
-        { apiId: creds.apiId, apiHash: creds.apiHash },
-        { password: async () => password, onError: async (err) => { failure = err; return true; } },
-      );
-      if (failure) throw failure;
+      // GramJS при ошибке вызывает onError, а после true бросает AUTH_USER_CANCEL:
+      // показываем исходную ошибку (например, PASSWORD_HASH_INVALID), а не отмену.
+      const failure: { err: unknown } = { err: null };
+      try {
+        await client.signInWithPassword(
+          { apiId: creds.apiId, apiHash: creds.apiHash },
+          { password: async () => password, onError: async (err) => { failure.err = err; return true; } },
+        );
+      } catch (e) {
+        throw failure.err ?? e;
+      }
+      if (failure.err) throw failure.err;
       await saveUserSettings(uid, { TELEGRAM_SESSION: sessionOf(client) });
       pending.delete(uid);
       return NextResponse.json({ ok: true, connected: true });
