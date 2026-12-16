@@ -7,6 +7,7 @@ import { X, Loader2, KeyRound, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { ProjectMultiSelect, type ProjectOption } from '@/components/project-multiselect';
 import { TelegramLogin } from '@/components/telegram-login';
+import { SUGGEST_OPTIONS } from '@/lib/suggest-levels';
 import { resetOwnerNames } from '@/lib/use-owner';
 
 const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS'];
@@ -205,6 +206,18 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                         {AUTO_REFRESH_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                       <p className="mt-0.5 text-xs text-muted-foreground">Сервер обновляет сам, даже когда дашборд закрыт. Проверка раз в 5 минут.</p>
+                    </div>
+                  ) : it.key.startsWith('SUGGEST_') ? (
+                    <div key={it.key}>
+                      <label className="text-xs text-muted-foreground">{it.label}</label>
+                      <select
+                        value={draft[it.key] ?? (it.set ? it.preview : it.hint)}
+                        onChange={(e) => setDraft({ ...draft, [it.key]: e.target.value })}
+                        className="mt-0.5 w-full px-3 py-1.5 text-sm rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                      >
+                        {SUGGEST_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}{v === it.hint ? ', по умолчанию' : ''}</option>)}
+                      </select>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Действует на сообщения, которые ещё не проверялись.</p>
                     </div>
                   ) : it.key === TG_CHATS_KEY ? (
                     <div key={it.key}>

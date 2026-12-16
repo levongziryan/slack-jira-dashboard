@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getOwnerNames, getSlackChannels, getStopWords, getSyncSince } from '@/lib/config';
+import { getOwnerNames, getSlackChannels, getStopWords, getSyncSince, getSuggestLevels } from '@/lib/config';
 import { hasStopWord } from '@/lib/stopwords';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { matchesRules, type Rule } from '@/lib/priority';
@@ -32,7 +32,8 @@ type LlmDiag = { configured: boolean; status?: number; error?: string; rawLength
 // Анализ собственных сообщений владельца: явные и подразумеваемые обязательства.
 async function detectCommitments(
   msgs: { i: number; channel: string; text: string }[],
-  userId?: string,
+  userId: string,
+  minConfidence: number,
 ): Promise<{ out: Record<number, Commitment>; diag: LlmDiag }> {
   const diag: LlmDiag = { configured: await llmConfigured(userId) };
   if (!diag.configured) {
@@ -57,7 +58,7 @@ async function detectCommitments(
 
 Ответь строго JSON без markdown:
 {"promises":[{"i":<номер сообщения>,"action":"краткая формулировка что ${me} должен сделать","toWhom":"кому","condition":"условие или пусто","deadline":"YYYY-MM-DD или пусто","confidence":0.0-1.0}]}
-Включай только пункты с confidence >= 0.5. Если обязательств нет — верни {"promises":[]}.`;
+Включай только пункты с confidence >= ${minConfidence}. Если обязательств нет — верни {"promises":[]}.`;
 
   const userContent =
     `Сообщения ${me}:\n` +
@@ -97,7 +98,7 @@ async function detectCommitments(
     diag.parsed = (parsed?.promises ?? []).length;
     const out: Record<number, Commitment> = {};
     for (const p of parsed?.promises ?? []) {
-      if (typeof p?.i !== 'number' || (p?.confidence ?? 0) < 0.5) continue;
+      if (typeof p?.i !== 'number' || (p?.confidence ?? 0) < minConfidence) continue;
       if (!p?.action) continue;
       out[p.i] = {
         action: String(p.action),
@@ -160,6 +161,7 @@ async function refreshSlack(uid: string): Promise<Response> {
     const allowed = new Set(await getSlackChannels(uid));
     // Дата начала загрузки из настроек: в поиск Slack добавляется after: (день до даты, т.к. after исключает сам день).
     const syncSince = await getSyncSince('slack', uid);
+    const levels = await getSuggestLevels('slack', uid);
     const afterQ = syncSince ? ` after:${new Date(syncSince.getTime() - 86400000).toISOString().slice(0, 10)}` : '';
     const sinceTs = syncSince ? syncSince.getTime() / 1000 : 0;
     const searchData = await slackSearchIn(token, `<@${userId}>${afterQ}`, allowed);
@@ -228,7 +230,9 @@ async function refreshSlack(uid: string): Promise<Response> {
     const analyzedStore = await loadAnalyzedSet(uid, notSuggested.map((m) => String(m.ts)));
     const fresh = notSuggested.filter((m) => !analyzedStore.set.has(String(m.ts)));
     // cap LLM input
-    const toAnalyze = fresh.slice(0, 40).map((m, idx) => ({
+    const minMine = levels.mine;
+    // Предложения из моих сообщений выключены: ничего не отправляем на анализ и не помечаем проанализированным.
+    const toAnalyze = (minMine === null ? [] : fresh).slice(0, 40).map((m, idx) => ({
       idx,
       ts: m.ts,
       channelId: m?.channel?.id ?? '',
@@ -242,10 +246,11 @@ async function refreshSlack(uid: string): Promise<Response> {
     let llmDiag: LlmDiag | null = null;
     let analyzedMarked = 0;
     let analyzedStoreError: string | null = analyzedStore.error ?? null;
-    if (toAnalyze.length > 0) {
+    if (minMine !== null && toAnalyze.length > 0) {
       const detected = await detectCommitments(
         toAnalyze.map((m) => ({ i: m.idx, channel: m.channel, text: m.text })),
         uid,
+        minMine,
       );
       llmDiag = detected.diag;
       const detections = detected.out;
@@ -463,7 +468,7 @@ async function refreshSlack(uid: string): Promise<Response> {
     // 4) Входящие обещания: сообщения других людей, где меня тегнули (последние 14 дней, но не раньше даты начала загрузки).
     let incomingSuggested = 0;
     let incomingError: string | null = null;
-    try {
+    if (levels.incoming !== null) try {
       const twoWeeks = new Date(Date.now() - 14 * 86400000);
       const since = syncSince && syncSince > twoWeeks ? syncSince : twoWeeks;
       const ms = await prisma.mention.findMany({
@@ -479,6 +484,7 @@ async function refreshSlack(uid: string): Promise<Response> {
           freshIn.map((m, i) => ({ i, where: `#${m.channel}`, author: m.author, date: m.datetime.toISOString(), text: slackToPlain(m.text).slice(0, 700) })),
           'slack-incoming',
           uid,
+          levels,
         );
         if (det.error) incomingError = det.error;
         else {
@@ -519,8 +525,8 @@ async function refreshSlack(uid: string): Promise<Response> {
 
     // 5) Входящие обещания из тредов, где я писал, но меня не тегнули.
     let threadIncoming = { suggested: 0, analyzed: 0, threads: 0 } as { suggested: number; analyzed: number; threads: number; error?: string };
-    try {
-      threadIncoming = await collectThreadIncoming({ uid, token, slackUserId: userId, ownMatches, allowed, stopWords, since: syncSince });
+    if (levels.incoming !== null) try {
+      threadIncoming = await collectThreadIncoming({ uid, token, slackUserId: userId, ownMatches, allowed, stopWords, since: syncSince, levels });
       incomingSuggested += threadIncoming.suggested;
     } catch (e: any) {
       threadIncoming.error = String(e?.message ?? e).slice(0, 200);

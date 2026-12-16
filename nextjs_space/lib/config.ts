@@ -5,7 +5,8 @@
 // Если userId не передан (например, публичная ссылка без сессии), используется владелец:
 // самый ранний пользователь. После появления userId в данных (мультитенантность) это уберём.
 import { prisma } from '@/lib/prisma';
-import { getUserSettings, type SettingKey } from '@/lib/settings';
+import { SETTING_DEFS, getUserSettings, type SettingKey } from '@/lib/settings';
+import { parseSuggestLevel, type SuggestLevels } from '@/lib/suggest-levels';
 import { parseStopWords } from '@/lib/stopwords';
 
 export type JiraConfig = { baseUrl: string; pat: string; tasksProjects: string[]; reportProjects: string[] };
@@ -111,6 +112,13 @@ export async function getOwnerNames(userId?: string): Promise<{ primary: string;
   }
   const variants = [...new Set(raw.split(',').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean))];
   return { primary: variants[0] ?? '', variants };
+}
+
+// Какие обещания предлагать из источника и с какой уверенностью модели.
+export async function getSuggestLevels(source: 'slack' | 'jira' | 'telegram', userId?: string): Promise<SuggestLevels> {
+  const src = source.toUpperCase() as 'SLACK' | 'JIRA' | 'TELEGRAM';
+  const level = async (key: SettingKey) => parseSuggestLevel(await value(userId, key), SETTING_DEFS[key].hint);
+  return { mine: await level(`SUGGEST_${src}_MINE`), incoming: await level(`SUGGEST_${src}_INCOMING`) };
 }
 
 // Стоп-слова для мониторинга ожиданий в Slack (нижний регистр).

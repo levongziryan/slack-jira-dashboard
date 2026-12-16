@@ -1,6 +1,7 @@
 // Поиск обещаний и договорённостей в тексте (описания и комментарии Jira, входящие сообщения Slack).
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
 import { getOwnerNames } from '@/lib/config';
+import { suggestOff, type SuggestLevels } from '@/lib/suggest-levels';
 
 export type DetectKind = 'jira' | 'slack-incoming' | 'slack-thread' | 'telegram';
 export type DetectItem = { i: number; where: string; author: string; date: string; text: string };
@@ -14,7 +15,7 @@ export type Detected = {
 };
 
 // Имя владельца берётся из настройки "Ваше имя" (getOwnerNames), в коде не зашито.
-function systemPrompt(kind: DetectKind, today: string, ME: string): string {
+function systemPrompt(kind: DetectKind, today: string, ME: string, minConfidence: number): string {
   const source = kind === 'jira'
     ? `Тебе дают тексты из задач Jira (описание и комментарии), в которых участвует ${ME}: он постановщик, исполнитель или наблюдатель. У каждого текста указан автор и задача.`
     : kind === 'telegram'
@@ -38,7 +39,7 @@ ${directions}
 
 Ответь строго JSON без markdown. Внутри строк не используй двойные кавычки (заменяй на «ёлочки») и переводы строк.\nФормат:
 {"promises":[{"i":<номер>,"direction":"mine|incoming","who":"","action":"","condition":"","deadline":"","confidence":0.0-1.0}]}
-Только confidence >= 0.6. Если обязательств нет: {"promises":[]}.`;
+Только confidence >= ${minConfidence}. Если обязательств нет: {"promises":[]}.`;
 }
 
 // Достаёт объект с обещаниями из ответа модели. Если JSON целиком невалиден (частая причина: двойные кавычки внутри текста),
@@ -65,14 +66,19 @@ const CHUNK = 10;
 
 // Анализирует порциями по CHUNK текстов. okIdx - номера текстов, по которым получен корректный ответ:
 // только их вызывающий код помечает проанализированными, остальные будут повторены при следующем обновлении.
+// allLevels - порог уверенности для моих и входящих обещаний (null: направление выключено).
 export async function detectPromises(
   items: DetectItem[],
   kind: DetectKind,
   userId: string,
+  allLevels: SuggestLevels,
 ): Promise<{ out: Record<number, Detected>; okIdx: Set<number>; error?: string }> {
   const out: Record<number, Detected> = {};
   const okIdx = new Set<number>();
-  if (items.length === 0) return { out, okIdx };
+  // В сообщениях других людей из Slack ищем только входящие обещания.
+  const levels: SuggestLevels = kind === 'slack-incoming' || kind === 'slack-thread' ? { mine: null, incoming: allLevels.incoming } : allLevels;
+  if (items.length === 0 || suggestOff(levels)) return { out, okIdx };
+  const minConfidence = Math.min(levels.mine ?? 1, levels.incoming ?? 1);
   if (!(await llmConfigured(userId))) return { out, okIdx, error: 'Ключ Anthropic не задан' };
   const today = new Date().toISOString().slice(0, 10);
   const me = (await getOwnerNames(userId)).primary || 'пользователь дашборда';
@@ -88,7 +94,7 @@ export async function detectPromises(
     for (const maxTokens of [3000, 6000]) {
       try {
         const res = await llmChatCompletion({
-          messages: [{ role: 'system', content: systemPrompt(kind, today, me) }, { role: 'user', content }],
+          messages: [{ role: 'system', content: systemPrompt(kind, today, me, minConfidence) }, { role: 'user', content }],
           max_tokens: maxTokens,
           response_format: { type: 'json_object' },
         }, userId);
@@ -105,10 +111,11 @@ export async function detectPromises(
     if (found === null) { errors.push(lastErr); continue; }
     chunk.forEach((m) => okIdx.add(m.i));
     for (const p of found) {
-      if (typeof p?.i !== 'number' || !p?.action || (p?.confidence ?? 0) < 0.6) continue;
+      if (typeof p?.i !== 'number' || !p?.action) continue;
       if (!chunk.some((m) => m.i === p.i)) continue;
       const direction = p.direction === 'incoming' ? 'incoming' : 'mine';
-      if (kind === 'slack-incoming' && direction !== 'incoming') continue;
+      const min = levels[direction];
+      if (min === null || Number(p.confidence ?? 0) < min) continue;
       out[p.i] = {
         direction,
         who: String(p.who ?? ''),
