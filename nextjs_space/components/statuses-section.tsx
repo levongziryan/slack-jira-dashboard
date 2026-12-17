@@ -17,9 +17,12 @@ interface Item {
   slackAccess: 'ok' | 'missing_scope' | 'no_token' | 'none';
   generatedAt: string; commentedAt?: string;
 }
-interface Issue { key: string; summary: string; status: string }
+interface Issue { key: string; summary: string; status: string; done?: boolean }
 
 const ALL_JOB = 'jira-statuses-all';
+const DAYS_KEY = 'statuses-days';
+const PERIODS = [3, 7, 14];
+const DEFAULT_DAYS = 7;
 
 const fmt = (iso: string) => (iso ? new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const full = (it: Item, owner: string[]) => `${it.date}: ${selfToI(it.text, owner)}`;
@@ -29,7 +32,8 @@ export function StatusesSection({ search }: { search: string }) {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [items, setItems] = useState<Record<string, Item>>({});
   const [baseUrl, setBaseUrl] = useState('');
-  const [project, setProject] = useState('PMD24HS');
+  const [projects, setProjects] = useState<string[]>([]);
+  const [days, setDays] = useState<number>(DEFAULT_DAYS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -43,12 +47,18 @@ export function StatusesSection({ search }: { search: string }) {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const r = await fetch('/api/jira/statuses');
+      const r = await fetch(`/api/jira/statuses?days=${days}`);
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Ошибка загрузки');
-      setIssues(d.issues ?? []); setItems(d.items ?? {}); setBaseUrl(d.baseUrl ?? ''); setProject(d.project ?? 'PMD24HS');
+      setIssues(d.issues ?? []); setItems(d.items ?? {}); setBaseUrl(d.baseUrl ?? ''); setProjects(d.projects ?? []);
     } catch (e: any) { setError(e.message); }
     setLoading(false);
+  }, [days]);
+  const changeDays = (n: number) => { setDays(n); window.localStorage.setItem(DAYS_KEY, String(n)); };
+  // Выбранный период хранится в браузере; читаем после монтирования, чтобы разметка сервера и браузера совпадала.
+  useEffect(() => {
+    const n = Number(window.localStorage.getItem(DAYS_KEY));
+    if (PERIODS.includes(n) && n !== DEFAULT_DAYS) setDays(n);
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -94,7 +104,7 @@ export function StatusesSection({ search }: { search: string }) {
     const r = await runJob(ALL_JOB, '/api/jira/statuses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'all', report: withReport }),
+      body: JSON.stringify({ action: 'all', report: withReport, days }),
     }, { onProgress });
     await finishAll(r);
   };
@@ -115,7 +125,7 @@ export function StatusesSection({ search }: { search: string }) {
   const fillReport = async () => {
     setReporting(true);
     try {
-      const r = await runJob('jira-sheets-report', '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'report' }) });
+      const r = await runJob('jira-sheets-report', '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'report', days }) });
       const d = r.data ?? {};
       if (!r.ok) throw new Error(d.error || 'Ошибка');
       toast.success(`Отчёт: вкладка ${d.tab}, строк ${d.rows}`);
@@ -136,6 +146,11 @@ export function StatusesSection({ search }: { search: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
+        <select value={days} onChange={(e) => changeDays(Number(e.target.value))} disabled={generating}
+          title="Открытые задачи и все задачи, изменённые за период, в том числе закрытые"
+          className="px-3 py-1.5 text-sm rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50">
+          {PERIODS.map((n) => <option key={n} value={n}>Открытые и изменённые за {n} дн.</option>)}
+        </select>
         <button onClick={() => generateAll(false)} disabled={generating || loading || issues.length === 0}
           className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
           {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -170,7 +185,10 @@ export function StatusesSection({ search }: { search: string }) {
             <FileSpreadsheet className="h-4 w-4" />Заполнить отчёт
           </button>
         )}
-        <p className="text-sm text-muted-foreground">Мои открытые задачи {project}: {issues.length}</p>
+        <p className="text-sm text-muted-foreground">
+          Мои задачи {projects.length ? projects.join(', ') : 'во всех проектах'}: {issues.length}
+          {issues.some((i) => i.done) ? `, из них закрытых ${issues.filter((i) => i.done).length}` : ''}
+        </p>
       </div>
 
       {scopeIssue && (
@@ -182,7 +200,7 @@ export function StatusesSection({ search }: { search: string }) {
 
       {error && <p className="text-sm text-destructive">{error}</p>}
       {loading && <p className="text-sm text-muted-foreground">Загрузка...</p>}
-      {!loading && !error && filtered.length === 0 && <p className="text-sm text-muted-foreground">Открытых задач нет</p>}
+      {!loading && !error && filtered.length === 0 && <p className="text-sm text-muted-foreground">Нет открытых задач и задач, изменённых за {days} дн.</p>}
 
       {pg.visible.map((iss) => {
         const it = items[iss.key];
@@ -195,7 +213,7 @@ export function StatusesSection({ search }: { search: string }) {
                   {iss.key}<ExternalLink className="h-3 w-3" />
                 </a>
                 <p className="text-sm">{it?.summary || iss.summary}</p>
-                <p className="text-xs text-muted-foreground">{iss.status}{it?.duedate ? ` · срок ${fmt(it.duedate)}` : ''}</p>
+                <p className="text-xs text-muted-foreground">{iss.done ? `${iss.status} (закрыта)` : iss.status}{it?.duedate ? ` · срок ${fmt(it.duedate)}` : ''}</p>
               </div>
               <button onClick={() => generateOne(iss.key)} disabled={isBusy || generating}
                 className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs disabled:opacity-50">

@@ -1,14 +1,19 @@
-// Статусы Jira: анализ открытых задач проекта, ссылок Slack из них и артефактов, генерация текста статуса.
+// Статусы Jira: анализ задач (открытых и изменённых за период), ссылок Slack из них и артефактов, генерация текста статуса.
 import { getSlackToken } from '@/lib/config';
 import { jiraFetch, searchIssues, jiraBaseUrl } from '@/lib/jira';
 import { llmChatCompletion } from '@/lib/llm';
 import { resolveSlackNames } from '@/lib/slack-users';
 import { personalize } from '@/lib/names';
 import { minskPeriod } from '@/lib/dashboard-title';
-import { getOwnerNames } from '@/lib/config';
+import { getOwnerNames, getJiraConfig } from '@/lib/config';
 
-// Проект, по которому формируются статусы (по запросу: открытые задачи владельца в PMD24HS).
-export const STATUS_PROJECT = 'PMD24HS';
+// Периоды для вкладки «Статусы», в днях. Тот же набор, что у «Отчета Jira».
+export const STATUS_PERIODS = [3, 7, 14] as const;
+export const DEFAULT_STATUS_DAYS = 7;
+export const statusDays = (v: unknown): number => {
+  const n = Number(v);
+  return (STATUS_PERIODS as readonly number[]).includes(n) ? n : DEFAULT_STATUS_DAYS;
+};
 
 export interface Artifact {
   id: string;
@@ -53,15 +58,29 @@ const headTail = (s: string, n: number) => {
 };
 const trunc = (s: string, n: number) => ((s ?? '').length > n ? (s ?? '').slice(0, n) + '…' : (s ?? ''));
 
-export async function listOpenIssues(userId: string): Promise<{ key: string; summary: string; status: string }[]> {
-  const jql = `assignee = currentUser() AND project = ${STATUS_PROJECT} AND statusCategory != Done ORDER BY updated DESC`;
-  const out: { key: string; summary: string; status: string }[] = [];
-  for (let start = 0; start < 300; start += 100) {
-    const d = await searchIssues(jql, start, 100, '', 'key,summary,status', userId);
-    for (const i of d.issues ?? []) out.push({ key: i.key, summary: i.fields?.summary ?? '', status: i.fields?.status?.name ?? '' });
-    if ((d.issues ?? []).length < 100 || out.length >= (d.total ?? 0)) break;
+export interface StatusIssue { key: string; summary: string; status: string; done: boolean; updated: string }
+
+// Задачи владельца для статусов: все открытые плюс любые, изменённые за период (в том числе закрытые).
+// Проекты берутся из настройки JIRA_STATUS_PROJECTS; пустая настройка означает все проекты.
+export async function listStatusIssues(userId: string, days: number): Promise<{ issues: StatusIssue[]; projects: string[] }> {
+  const projects = (await getJiraConfig(userId))?.statusProjects ?? [];
+  const projPart = projects.length ? ` AND project in (${projects.join(',')})` : '';
+  const jql = `assignee = currentUser()${projPart} AND (statusCategory != Done OR updated >= -${statusDays(days)}d) ORDER BY updated DESC`;
+  const issues: StatusIssue[] = [];
+  for (let start = 0; start < 500; start += 100) {
+    const d = await searchIssues(jql, start, 100, '', 'key,summary,status,updated', userId);
+    for (const i of d.issues ?? []) {
+      issues.push({
+        key: i.key,
+        summary: i.fields?.summary ?? '',
+        status: i.fields?.status?.name ?? '',
+        done: i.fields?.status?.statusCategory?.key === 'done',
+        updated: i.fields?.updated ?? '',
+      });
+    }
+    if ((d.issues ?? []).length < 100 || issues.length >= (d.total ?? 0)) break;
   }
-  return out;
+  return { issues, projects };
 }
 
 function kindOfUrl(url: string, base: string): string {

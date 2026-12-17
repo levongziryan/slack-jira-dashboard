@@ -10,7 +10,7 @@ import { TelegramLogin } from '@/components/telegram-login';
 import { SUGGEST_OPTIONS } from '@/lib/suggest-levels';
 import { resetOwnerNames } from '@/lib/use-owner';
 
-const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS'];
+const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS', 'JIRA_STATUS_PROJECTS'];
 const CHANNEL_KEY = 'SLACK_CHANNELS';
 const TG_CHATS_KEY = 'TELEGRAM_CHATS';
 // Частота автообновления канала, минуты; пусто - выключено.
@@ -36,7 +36,7 @@ const SERVICES: { id: Item['service']; title: string; help: string }[] = [
   { id: 'profile', title: 'Профиль', help: 'Ваше имя нужно модели, чтобы отличать ваши обещания от чужих, и для замены имени на «я» в статусах и отчёте. Укажите все написания, как вас видят в Slack, Jira и Telegram, через запятую: первое основное.' },
   { id: 'slack', title: 'Slack', help: 'User OAuth Token (xoxp-...) приложения Slack. Нужные права: search:read, reactions:read, reactions:write, users:read, team:read.' },
   { id: 'llm', title: 'Anthropic (анализ обязательств и отчёты)', help: 'API-ключ из console.anthropic.com. Без него не работают предложения обещаний и недельный отчёт.' },
-  { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в PMD24HS-6163 это PMD24HS). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
+  { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в ABC-123 это ABC). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
   { id: 'telegram', title: 'Telegram (обещания из чатов)', help: 'Вход под вашим аккаунтом: дашборд читает только выбранные чаты, участники этого не видят. api_id и api_hash выдаются на my.telegram.org (раздел API development tools). Сохраните их, войдите по номеру и коду из Telegram, затем загрузите и выберите чаты. Сообщения читаются начиная с даты начала загрузки Telegram, без даты - за последние 14 дней.' },
   { id: 'sheets', title: 'Google Таблица (отчёт)', help: 'Адрес веб-приложения Apps Script и секрет из скрипта в таблице. Нужны для кнопки "Заполнить отчёт" на странице "Статусы Jira".' },
 ];
