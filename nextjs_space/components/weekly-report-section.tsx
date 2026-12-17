@@ -8,6 +8,7 @@ import { selfToI } from '@/lib/names';
 import { SafeDate } from '@/components/safe-format';
 import { runJob } from '@/lib/run-job';
 import { useOwnerNames } from '@/lib/use-owner';
+import { PromisesPeriodBlock } from '@/components/promises-period-block';
 
 async function copyStatus(text: string, owner: string[]) {
   const ok = await copyText(selfToI(text, owner));
@@ -137,6 +138,8 @@ export function WeeklyReportSection({ search }: { search: string }) {
           </span>
         )}
       </div>
+
+      {!loading && <PromisesPeriodBlock days={days} />}
 
       {/* Error */}
       {error && (

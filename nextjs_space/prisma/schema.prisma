@@ -171,6 +171,7 @@ model Promise {
   rejectReason String @default("") // "not_promise" | "not_relevant" | "rule", пусто: не указана
   deleted    Boolean  @default(false)
   deletedAt  DateTime?
+  completedAt DateTime? // ставит триггер в базе (prisma/sql/006), из кода не задаётся
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
