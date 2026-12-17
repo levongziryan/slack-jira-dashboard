@@ -7,7 +7,7 @@ import { getJiraConfig, getSheetsConfig } from '@/lib/config';
 import { jiraBaseUrl, searchIssues } from '@/lib/jira';
 import { minskPeriod } from '@/lib/dashboard-title';
 import { readCache, writeCache } from '@/lib/jira-cache';
-import { runMaybeAsJob } from '@/lib/jobs';
+import { runMaybeAsJob, type JobContext } from '@/lib/jobs';
 import { buildStatus, listOpenIssues, STATUS_PROJECT, type StatusItem } from '@/lib/jira-status';
 import { logError } from '@/lib/error-log';
 
@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
   const userId = session.user.id;
   const body = await req.json().catch(() => ({}));
   if (body.action === 'report') return runMaybeAsJob(req, userId, 'jira-sheets-report', () => fillReport(userId));
+  if (body.action === 'all') return runMaybeAsJob(req, userId, 'jira-statuses-all', (ctx) => generateAll(userId, !!body.report, ctx));
   const key = String(body?.key ?? '').trim();
   if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) return NextResponse.json({ error: 'Некорректный ключ задачи' }, { status: 400 });
   return runMaybeAsJob(req, userId, `jira-status:${key}`, () => generateStatus(userId, key));
@@ -63,6 +64,56 @@ async function generateStatus(userId: string, key: string): Promise<Response> {
     await logError(userId, `jira/статусы: ${key}`, e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
+}
+
+// Статусы по всем открытым задачам на сервере, по две задачи параллельно; при report после них отчёт в таблицу.
+// Работа идёт фоновой задачей: можно закрыть вкладку, прогресс виден при возврате.
+async function generateAll(userId: string, report: boolean, ctx: JobContext): Promise<Response> {
+  let issues: { key: string }[];
+  try {
+    issues = await listOpenIssues(userId);
+  } catch (e: any) {
+    await logError(userId, 'jira/статусы: все', e);
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+  const total = issues.length;
+  const failed: { key: string; error: string }[] = [];
+  let done = 0;
+  let stopped = false;
+  await ctx.setProgress({ done, total, failed: 0, stage: 'statuses' });
+
+  // Запись в кэш по очереди: параллельные чтение и запись одной записи теряли бы результаты.
+  let saving: Promise<void> = Promise.resolve();
+  const save = (item: StatusItem) => (saving = saving.then(() => mergeItem(userId, item)));
+
+  const queue = issues.map((i) => i.key);
+  const worker = async () => {
+    while (queue.length) {
+      if (await ctx.cancelled()) { stopped = true; return; }
+      const key = queue.shift()!;
+      try {
+        const prev = (await load(userId)).items[key];
+        const item = await buildStatus(userId, key, { sinceIso: prev?.generatedAt });
+        await save(item);
+      } catch (e: any) {
+        failed.push({ key, error: String(e?.message ?? e).slice(0, 300) });
+        await logError(userId, `jira/статусы: ${key}`, e);
+      }
+      done += 1;
+      await ctx.setProgress({ done, total, failed: failed.length, stage: 'statuses' });
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  await saving;
+
+  let sheet: any = null;
+  if (report && !stopped) {
+    await ctx.setProgress({ done, total, failed: failed.length, stage: 'report' });
+    const r = await fillReport(userId);
+    sheet = await r.json().catch(() => null);
+    if (!r.ok) sheet = { error: sheet?.error ?? 'Отчёт не заполнен' };
+  }
+  return NextResponse.json({ done, total, failed, stopped, report: sheet });
 }
 
 const ruDate = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');

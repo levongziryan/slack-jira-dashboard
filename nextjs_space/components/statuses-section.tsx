@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Copy, ExternalLink, AlertCircle, Check, Paperclip, Loader2, FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import { copyText } from '@/lib/clipboard';
 import { selfToI } from '@/lib/names';
 import { Pagination, usePagination } from '@/components/pagination';
-import { runJob } from '@/lib/run-job';
+import { pendingJob, runJob, resumeJob, stopJob, type JobResult } from '@/lib/run-job';
 import { useOwnerNames } from '@/lib/use-owner';
 
 interface Artifact { id: string; title: string; url: string; kind: string; source: string; date: string; author: string; isNew: boolean }
@@ -18,6 +18,8 @@ interface Item {
   generatedAt: string; commentedAt?: string;
 }
 interface Issue { key: string; summary: string; status: string }
+
+const ALL_JOB = 'jira-statuses-all';
 
 const fmt = (iso: string) => (iso ? new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const full = (it: Item, owner: string[]) => `${it.date}: ${selfToI(it.text, owner)}`;
@@ -32,11 +34,11 @@ export function StatusesSection({ search }: { search: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [errs, setErrs] = useState<Record<string, string>>({});
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number; stage?: string } | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [reporting, setReporting] = useState(false);
   const [confirmReport, setConfirmReport] = useState(false);
-  const stop = useRef(false);
+  const [confirmAll, setConfirmAll] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -65,23 +67,45 @@ export function StatusesSection({ search }: { search: string }) {
     setBusyKey(key, false);
   }, []);
 
-  const generateAll = async () => {
-    stop.current = false;
-    const keys = issues.map((i) => i.key);
-    setProgress({ done: 0, total: keys.length });
-    let done = 0;
-    const queue = [...keys];
-    const worker = async () => {
-      while (queue.length && !stop.current) {
-        const k = queue.shift()!;
-        await generateOne(k);
-        done += 1; setProgress({ done, total: keys.length });
-      }
-    };
-    await Promise.all([worker(), worker()]);
+  // Все статусы генерирует сервер фоновой задачей: вкладку можно закрыть, прогресс вернётся при открытии.
+  const finishAll = useCallback(async (r: JobResult) => {
     setProgress(null);
-    toast.success('Статусы сформированы');
+    const d = r.data ?? {};
+    await load();
+    if (!r.ok) { toast.error(d.error || 'Ошибка генерации статусов'); return; }
+    const failed: { key: string; error: string }[] = d.failed ?? [];
+    if (failed.length) setErrs(Object.fromEntries(failed.map((f) => [f.key, f.error])));
+    const base = `Статусы: ${d.done - failed.length} из ${d.total}${failed.length ? `, ошибок ${failed.length}` : ''}`;
+    if (d.report?.error) toast.error(`${base}. Отчёт не заполнен: ${d.report.error}`, { duration: 10000 });
+    else if (d.report) {
+      toast.success(`${base}. Отчёт: вкладка ${d.report.tab}, строк ${d.report.rows}`);
+      if (d.report.url) window.open(d.report.url, '_blank', 'noopener');
+    } else (failed.length ? toast.warning : toast.success)(base);
+  }, [load]);
+
+  const onProgress = (p: any) => {
+    if (p && typeof p.total === 'number') setProgress({ done: Number(p.done) || 0, total: p.total, stage: p.stage });
   };
+
+  const generateAll = async (withReport: boolean) => {
+    setConfirmAll(false);
+    setErrs({});
+    setProgress({ done: 0, total: issues.length });
+    const r = await runJob(ALL_JOB, '/api/jira/statuses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'all', report: withReport }),
+    }, { onProgress });
+    await finishAll(r);
+  };
+
+  // Задача, запущенная до перезагрузки страницы, продолжается: показываем её прогресс.
+  useEffect(() => {
+    let alive = true;
+    if (pendingJob(ALL_JOB)) setProgress({ done: 0, total: 0 }); // кнопки неактивны до первого ответа
+    resumeJob(ALL_JOB, { onProgress: (p) => alive && onProgress(p) }).then((r) => { if (r && alive) finishAll(r); });
+    return () => { alive = false; };
+  }, [finishAll]);
 
   const copy = async (it: Item) => {
     const text = edits[it.key] !== undefined ? `${it.date}: ${edits[it.key]}` : full(it, owner);
@@ -112,12 +136,28 @@ export function StatusesSection({ search }: { search: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <button onClick={generateAll} disabled={generating || loading || issues.length === 0}
+        <button onClick={() => generateAll(false)} disabled={generating || loading || issues.length === 0}
           className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
           {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {generating ? `Генерация ${progress!.done}/${progress!.total}` : 'Сгенерировать статусы'}
+          {generating
+            ? (progress!.stage === 'report' ? 'Заполняю отчёт...' : `Генерация ${progress!.done}/${progress!.total}`)
+            : 'Сгенерировать статусы'}
         </button>
-        {generating && <button onClick={() => { stop.current = true; }} className="text-sm text-muted-foreground underline">Остановить</button>}
+        {generating && <button onClick={() => stopJob(ALL_JOB)} className="text-sm text-muted-foreground underline">Остановить</button>}
+        {!generating && (confirmAll ? (
+          <>
+            <button onClick={() => generateAll(true)} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">
+              <Check className="h-4 w-4" />Сгенерировать и создать вкладку
+            </button>
+            <button onClick={() => setConfirmAll(false)} className="text-sm text-muted-foreground underline">Отмена</button>
+          </>
+        ) : (
+          <button onClick={() => { setConfirmAll(true); setConfirmReport(false); }} disabled={loading || issues.length === 0}
+            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+            title="Сгенерировать статусы по всем задачам и сразу заполнить отчёт в Google-таблице">
+            <FileSpreadsheet className="h-4 w-4" />Статусы и отчёт
+          </button>
+        ))}
         {confirmReport ? (
           <>
             <button onClick={fillReport} disabled={reporting} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">
@@ -126,7 +166,7 @@ export function StatusesSection({ search }: { search: string }) {
             <button onClick={() => setConfirmReport(false)} className="text-sm text-muted-foreground underline">Отмена</button>
           </>
         ) : (
-          <button onClick={() => setConfirmReport(true)} disabled={generating || Object.keys(items).length === 0} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50">
+          <button onClick={() => { setConfirmReport(true); setConfirmAll(false); }} disabled={generating || Object.keys(items).length === 0} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50">
             <FileSpreadsheet className="h-4 w-4" />Заполнить отчёт
           </button>
         )}

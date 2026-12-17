@@ -19,16 +19,30 @@ export type JobState = {
   httpStatus: number | null;
   result: unknown;
   error: string | null;
+  progress: unknown;
 };
+
+// Возможности задачи изнутри: сообщить прогресс и узнать, не остановил ли её пользователь.
+export type JobContext = {
+  setProgress: (p: unknown) => Promise<void>;
+  cancelled: () => Promise<boolean>;
+};
+
+export const STOPPED = 'Остановлено пользователем';
+
+// Для синхронного запуска без фоновой задачи.
+const NO_JOB: JobContext = { setProgress: async () => {}, cancelled: async () => false };
 
 const KEEP_DAYS = 7;
 const STUCK_MS = 30 * 60 * 1000;
 export const INTERRUPTED = 'Обновление прервано перезапуском сервера. Запустите его ещё раз.';
 
 function toState(j: any): JobState {
-  let result: unknown = null;
-  if (j.result) { try { result = JSON.parse(j.result); } catch { result = null; } }
-  return { ...j, status: j.status as JobState['status'], result };
+  const parse = (v: string | null | undefined) => {
+    if (!v) return null;
+    try { return JSON.parse(v); } catch { return null; }
+  };
+  return { ...j, status: j.status as JobState['status'], result: parse(j.result), progress: parse(j.progress) };
 }
 
 // Вызывается при старте приложения: всё, что числилось выполняющимся, прервано перезапуском.
@@ -56,7 +70,7 @@ export async function getJob(id: string, userId: string): Promise<JobState | nul
 }
 
 // Задача того же вида уже идёт: возвращается она, вторая не запускается.
-export async function startJob(userId: string, kind: string, run: () => Promise<Response>): Promise<JobState> {
+export async function startJob(userId: string, kind: string, run: (ctx: JobContext) => Promise<Response>): Promise<JobState> {
   const running = await prisma.job.findFirst({
     where: { userId, kind, status: 'running', startedAt: { gt: new Date(Date.now() - STUCK_MS) } },
     orderBy: { startedAt: 'desc' },
@@ -64,13 +78,24 @@ export async function startJob(userId: string, kind: string, run: () => Promise<
   if (running) return toState(running);
 
   const job = await prisma.job.create({ data: { id: randomUUID(), userId, kind, status: 'running' } });
+  const ctx: JobContext = {
+    setProgress: async (p) => {
+      try {
+        await prisma.job.updateMany({ where: { id: job.id, status: 'running' }, data: { progress: JSON.stringify(p).slice(0, 10_000) } });
+      } catch { /* прогресс не обязателен */ }
+    },
+    cancelled: async () => {
+      const j = await prisma.job.findUnique({ where: { id: job.id }, select: { status: true } }).catch(() => null);
+      return !!j && j.status !== 'running';
+    },
+  };
   void (async () => {
     let status: JobState['status'] = 'error';
     let httpStatus: number | null = null;
     let result: unknown = null;
     let error: string | null = null;
     try {
-      const res = await run();
+      const res = await run(ctx);
       httpStatus = res.status;
       result = await res.json().catch(() => null);
       status = res.ok ? 'done' : 'error';
@@ -80,8 +105,9 @@ export async function startJob(userId: string, kind: string, run: () => Promise<
       await logError(userId, `фоновая задача: ${kind}`, e);
     }
     try {
-      await prisma.job.update({
-        where: { id: job.id },
+      // Остановленную пользователем задачу не перезаписываем: её статус уже выставлен.
+      await prisma.job.updateMany({
+        where: { id: job.id, status: 'running' },
         data: { status, httpStatus, error, result: result == null ? null : JSON.stringify(result).slice(0, 200_000), finishedAt: new Date() },
       });
     } catch (e: any) {
@@ -96,8 +122,17 @@ export function wantsJob(req: Request): boolean {
   return req.headers.get('x-run-as-job') === '1';
 }
 
-export async function runMaybeAsJob(req: Request, userId: string, kind: string, run: () => Promise<Response>): Promise<Response> {
-  if (!wantsJob(req)) return run();
+// Остановка по просьбе пользователя. Задача сама проверяет cancelled() и завершает работу.
+export async function cancelJob(id: string, userId: string): Promise<boolean> {
+  const r = await prisma.job.updateMany({
+    where: { id, userId, status: 'running' },
+    data: { status: 'error', error: STOPPED, finishedAt: new Date() },
+  });
+  return r.count > 0;
+}
+
+export async function runMaybeAsJob(req: Request, userId: string, kind: string, run: (ctx: JobContext) => Promise<Response>): Promise<Response> {
+  if (!wantsJob(req)) return run(NO_JOB);
   const job = await startJob(userId, kind, run);
   return NextResponse.json({ jobId: job.id, status: job.status }, { status: 202 });
 }

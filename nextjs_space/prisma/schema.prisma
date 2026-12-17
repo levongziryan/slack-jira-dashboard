@@ -242,6 +242,7 @@ model Job {
   httpStatus Int?
   result     String?
   error      String?
+  progress   String? // JSON прогресса во время работы
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, kind, status])
