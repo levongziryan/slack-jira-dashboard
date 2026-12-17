@@ -6,6 +6,7 @@
 // id задачи хранится в localStorage: после перезагрузки страницы результат можно дождаться через resumeJob.
 
 export type JobResult = { ok: boolean; status: number; data: any };
+export type JobOptions = { onProgress?: (p: any) => void };
 
 const POLL_MS = 2000;
 const MAX_WAIT_MS = 30 * 60 * 1000;
@@ -43,7 +44,7 @@ function whenVisible(): Promise<void> {
   });
 }
 
-async function poll(key: string, id: string): Promise<JobResult> {
+async function poll(key: string, id: string, opts: JobOptions = {}): Promise<JobResult> {
   const started = Date.now();
   while (Date.now() - started < MAX_WAIT_MS) {
     await sleep(POLL_MS);
@@ -59,6 +60,7 @@ async function poll(key: string, id: string): Promise<JobResult> {
       forget(key);
       return { ok: false, status: res.status, data: { error: d?.error ?? 'Результат обновления неизвестен' } };
     }
+    if (d?.progress != null) opts.onProgress?.(d.progress);
     if (!res.ok || d?.status === 'running') continue;
     forget(key);
     const data = d?.result ?? { error: d?.error ?? 'Ошибка обновления' };
@@ -69,19 +71,26 @@ async function poll(key: string, id: string): Promise<JobResult> {
 }
 
 // key - вид обновления (например 'jira-promises'); одна задача одного вида за раз.
-export async function runJob(key: string, url: string, init: RequestInit = {}): Promise<JobResult> {
+export async function runJob(key: string, url: string, init: RequestInit = {}, opts: JobOptions = {}): Promise<JobResult> {
   const headers = new Headers(init.headers);
   headers.set('X-Run-As-Job', '1');
   const res = await fetch(url, { ...init, headers });
   const d: any = await res.json().catch(() => null);
   if (res.status !== 202 || !d?.jobId) return { ok: res.ok, status: res.status, data: d };
   remember(key, d.jobId);
-  return poll(key, d.jobId);
+  return poll(key, d.jobId, opts);
 }
 
 // Дождаться задачи, запущенной до перезагрузки страницы. null: незавершённой задачи нет.
-export async function resumeJob(key: string): Promise<JobResult | null> {
+export async function resumeJob(key: string, opts: JobOptions = {}): Promise<JobResult | null> {
   const id = pendingJob(key);
   if (!id) return null;
-  return poll(key, id);
+  return poll(key, id, opts);
+}
+
+// Остановить задачу этого вида, запущенную из браузера. Опрос завершится с ошибкой «Остановлено».
+export async function stopJob(key: string): Promise<void> {
+  const id = pendingJob(key);
+  if (!id) return;
+  await fetch(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
 }

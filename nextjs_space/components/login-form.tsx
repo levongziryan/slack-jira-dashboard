@@ -17,7 +17,9 @@ export function LoginForm() {
     setError('');
     const res = await signIn('credentials', { email, password, redirect: false });
     if (res?.error) {
-      setError('Неверный email или пароль');
+      setError(res.code === 'too_many_attempts'
+        ? 'Слишком много попыток, попробуйте через 15 минут'
+        : 'Неверный email или пароль');
       setLoading(false);
     } else {
       // Mark this as a fresh login so the dashboard refreshes from Slack once
