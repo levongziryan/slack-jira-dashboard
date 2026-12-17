@@ -30,6 +30,21 @@ interface PromiseRow {
   note: string;
 }
 
+// Дата YYYY-MM-DD по местному времени браузера, со сдвигом в днях.
+function localDate(addDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + addDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Ближайшая пятница; в пятницу это сегодня, в выходные следующая пятница.
+function endOfWeek(): string {
+  const day = new Date().getDay(); // 0 воскресенье ... 6 суббота
+  return localDate((5 - day + 7) % 7);
+}
+
+const shortDate = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+
 const suggestBtn = 'flex items-center gap-1 rounded-lg border border-input bg-background px-2.5 py-2 text-xs transition hover:bg-muted sm:py-1.5';
 
 interface Props {
@@ -51,6 +66,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   const [editing, setEditing] = useState<PromiseRow | null>(null);
   const [source, setSource] = useState('');
   const [muting, setMuting] = useState<string | null>(null); // карточка с раскрытым выбором "Не предлагать"
+  const [picking, setPicking] = useState<string | null>(null); // карточка с раскрытым выбором срока при принятии
   const seq = useRef(0);
   const pg = useServerPagination(`${status}|${search}|${channel}|${to}|${priorityOnly}|${overdueOnly}|${source}`);
 
@@ -81,13 +97,14 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   // (reloadToken) reload silently in-place so the scroll position is preserved.
   useEffect(() => { load(promises.length === 0); }, [status, search, channel, to, priorityOnly, overdueOnly, source, reloadToken, pg.skip, pg.take]);
 
-  const toggleStatus = async (id: string, newStatus: string, rejectReason?: 'not_promise' | 'not_relevant') => {
+  const toggleStatus = async (id: string, newStatus: string, rejectReason?: 'not_promise' | 'not_relevant', deadline?: string) => {
+    setPicking(null);
     // Optimistic: remove item immediately so there's no scroll jump
     setPromises((prev) => prev.filter((p) => p.id !== id));
     const res = await fetch(`/api/promises/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus, rejectReason }),
+      body: JSON.stringify(deadline ? { status: newStatus, rejectReason, deadline } : { status: newStatus, rejectReason }),
     });
     const d = await res.json().catch(() => ({}));
     const msg: Record<string, string> = {
@@ -138,7 +155,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
 
   const getDeadlineBadge = (deadline: string) => {
     if (!deadline) return null;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate(0); // местная дата, как у кнопок выбора срока
     if (deadline < today) return <span className="overdue-badge flex items-center gap-0.5"><AlertTriangle className="h-2.5 w-2.5" />Просрочено</span>;
     if (deadline === today) return <span className="due-today-badge flex items-center gap-0.5"><Clock className="h-2.5 w-2.5" />Сегодня</span>;
     return <span className="text-xs text-muted-foreground">до {deadline}</span>;
@@ -257,8 +274,13 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
           </div>
           {isSuggested && (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <button onClick={() => toggleStatus(p.id, 'active')} className={`${suggestBtn} text-green-600`} title="Перенести в активные">
-                <Check className="h-3.5 w-3.5" />Принять
+              <button
+                onClick={() => (p.deadline ? toggleStatus(p.id, 'active') : setPicking(picking === p.id ? null : p.id))}
+                aria-expanded={p.deadline ? undefined : picking === p.id}
+                className={`${suggestBtn} text-green-600`}
+                title={p.deadline ? 'Перенести в активные' : 'Перенести в активные и выбрать срок'}
+              >
+                <Check className="h-3.5 w-3.5" />Принять{p.deadline ? '' : '...'}
               </button>
               <button
                 onClick={() => toggleStatus(p.id, 'completed')}
@@ -276,6 +298,22 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               <button onClick={() => setMuting(muting === p.id ? null : p.id)} aria-expanded={muting === p.id} className={suggestBtn}>
                 <BellOff className="h-3.5 w-3.5" />Не предлагать...
               </button>
+              {picking === p.id && (
+                <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-xs text-muted-foreground">Срок:</span>
+                  <button onClick={() => toggleStatus(p.id, 'active', undefined, localDate(0))} className={suggestBtn}>Сегодня</button>
+                  <button onClick={() => toggleStatus(p.id, 'active', undefined, localDate(1))} className={suggestBtn}>Завтра</button>
+                  <button onClick={() => toggleStatus(p.id, 'active', undefined, endOfWeek())} className={suggestBtn}>Конец недели ({shortDate(endOfWeek())})</button>
+                  <input
+                    type="date"
+                    min={localDate(0)}
+                    onChange={(e) => { if (e.target.value) toggleStatus(p.id, 'active', undefined, e.target.value); }}
+                    className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
+                    aria-label="Своя дата"
+                  />
+                  <button onClick={() => toggleStatus(p.id, 'active')} className={suggestBtn}>Без срока</button>
+                </div>
+              )}
               {muting === p.id && (
                 <div className="flex w-full flex-wrap gap-1.5 pt-1">
                   {p.channelId && (
