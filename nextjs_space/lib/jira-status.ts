@@ -39,6 +39,7 @@ export interface StatusItem {
   jiraStatus: string;
   duedate: string | null;
   text: string;       // готовый статус (без даты)
+  edited?: string;    // правка пользователя; заменяет text, новая генерация её сбрасывает
   date: string;       // dd.mm.yyyy
   artifacts: Artifact[];
   slackLinks: SlackLinkInfo[];
