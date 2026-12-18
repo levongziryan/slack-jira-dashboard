@@ -6,7 +6,7 @@ import { auth } from '@/auth';
 import { getJiraConfig, getSheetsConfig } from '@/lib/config';
 import { jiraBaseUrl, searchIssues } from '@/lib/jira';
 import { minskPeriod } from '@/lib/dashboard-title';
-import { readCache, writeCache } from '@/lib/jira-cache';
+import { patchCacheItem, readCache, setCacheItem } from '@/lib/jira-cache';
 import { runMaybeAsJob, type JobContext } from '@/lib/jobs';
 import { buildStatus, listStatusIssues, statusDays, type StatusItem } from '@/lib/jira-status';
 import { logError } from '@/lib/error-log';
@@ -22,9 +22,7 @@ async function load(userId: string): Promise<Saved> {
 
 // Сохраняем только свою запись, чтобы параллельные запросы не затирали чужие результаты.
 async function mergeItem(userId: string, item: StatusItem) {
-  const cur = await load(userId);
-  cur.items[item.key] = item;
-  await writeCache(userId, KIND, cur);
+  await setCacheItem(userId, KIND, item.key, item);
 }
 
 export async function GET(req: NextRequest) {
@@ -55,7 +53,23 @@ export async function POST(req: NextRequest) {
   if (body.action === 'all') return runMaybeAsJob(req, userId, 'jira-statuses-all', (ctx) => generateAll(userId, days, !!body.report, ctx));
   const key = String(body?.key ?? '').trim();
   if (!KEY_RE.test(key)) return NextResponse.json({ error: 'Некорректный ключ задачи' }, { status: 400 });
+  if (body.action === 'edit') return saveEdit(userId, key, body);
   return runMaybeAsJob(req, userId, `jira-status:${key}`, () => generateStatus(userId, key));
+}
+
+// Правка текста статуса: хранится рядом с текстом модели и уходит в отчёт вместо него.
+async function saveEdit(userId: string, key: string, body: any): Promise<Response> {
+  if (typeof body.text !== 'string' || body.text.length > 10_000 || typeof body.generatedAt !== 'string') {
+    return NextResponse.json({ error: 'Некорректная правка статуса' }, { status: 400 });
+  }
+  try {
+    const ok = await patchCacheItem(userId, KIND, key, body.generatedAt, { edited: body.text });
+    if (!ok) return NextResponse.json({ error: `Статус ${key} уже сгенерирован заново, обновите страницу` }, { status: 409 });
+    return NextResponse.json({ ok: true });
+  } catch (e: any) {
+    await logError(userId, `jira/статусы: правка ${key}`, e);
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
 }
 
 async function generateStatus(userId: string, key: string): Promise<Response> {
@@ -152,7 +166,7 @@ async function fillReport(userId: string, days: number, exclude: Set<string>) {
     const rows = withStatus.map((i) => {
       const it = saved.items[i.key];
       const m = meta.get(i.key);
-      return [it.summary || i.summary, 'BY', `${base}/browse/${i.key}`, it.text, ruDate(m?.created), ruDate(m?.duedate), i.done ? ruDate(m?.resolved) : ''];
+      return [it.summary || i.summary, 'BY', `${base}/browse/${i.key}`, it.edited ?? it.text, ruDate(m?.created), ruDate(m?.duedate), i.done ? ruDate(m?.resolved) : ''];
     });
     const today = minskPeriod().todayRu; // дд.мм.гггг
     const tab = today.slice(0, 5);
