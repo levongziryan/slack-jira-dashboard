@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Copy, ExternalLink, AlertCircle, Check, Paperclip, Loader2, FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import { copyText } from '@/lib/clipboard';
@@ -12,7 +12,7 @@ import { useOwnerNames } from '@/lib/use-owner';
 interface Artifact { id: string; title: string; url: string; kind: string; source: string; date: string; author: string; isNew: boolean }
 interface Item {
   key: string; summary: string; jiraStatus: string; duedate: string | null;
-  text: string; date: string; artifacts: Artifact[];
+  text: string; edited?: string; date: string; artifacts: Artifact[];
   slackLinks: { url: string; ok: boolean; reason?: string; messages: number }[];
   slackAccess: 'ok' | 'missing_scope' | 'no_token' | 'none';
   generatedAt: string; commentedAt?: string;
@@ -25,7 +25,8 @@ const PERIODS = [3, 7, 14];
 const DEFAULT_DAYS = 7;
 
 const fmt = (iso: string) => (iso ? new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
-const full = (it: Item, owner: string[]) => `${it.date}: ${selfToI(it.text, owner)}`;
+// Текст на карточке: правка пользователя, если она есть, иначе текст модели.
+const shown = (it: Item, owner: string[]) => it.edited ?? selfToI(it.text, owner);
 
 export function StatusesSection({ search }: { search: string }) {
   const owner = useOwnerNames();
@@ -77,6 +78,37 @@ export function StatusesSection({ search }: { search: string }) {
     setBusyKey(key, false);
   }, []);
 
+  // Несохранённые правки (edits) пишутся на сервер после паузы в наборе, при уходе из поля и перед отчётом.
+  // Запросы идут по очереди, чтобы старый текст не записался поверх нового.
+  const editsRef = useRef(edits);
+  const itemsRef = useRef(items);
+  editsRef.current = edits;
+  itemsRef.current = items;
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const saveEdits = useCallback((): Promise<void> => {
+    const run = saving.current.then(async () => {
+      for (const [key, text] of Object.entries(editsRef.current)) {
+        const it = itemsRef.current[key];
+        if (!it) continue;
+        const r = await fetch('/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'edit', key, text, generatedAt: it.generatedAt }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Ошибка');
+        setItems((m) => (m[key]?.generatedAt === it.generatedAt ? { ...m, [key]: { ...m[key], edited: text } } : m));
+        // Если за время запроса текст изменили ещё раз, новая правка остаётся в очереди.
+        setEdits((e) => { if (e[key] !== text) return e; const n = { ...e }; delete n[key]; return n; });
+      }
+    });
+    saving.current = run.catch(() => {});
+    return run;
+  }, []);
+  const autoSave = useCallback(() => {
+    saveEdits().catch((e: any) => toast.error(`Правка не сохранена: ${e.message}`, { id: 'status-edit' }));
+  }, [saveEdits]);
+  useEffect(() => {
+    if (Object.keys(edits).length === 0) return;
+    const t = setTimeout(autoSave, 800);
+    return () => clearTimeout(t);
+  }, [edits, autoSave]);
+
   // Все статусы генерирует сервер фоновой задачей: вкладку можно закрыть, прогресс вернётся при открытии.
   const finishAll = useCallback(async (r: JobResult) => {
     setProgress(null);
@@ -98,6 +130,9 @@ export function StatusesSection({ search }: { search: string }) {
   };
 
   const generateAll = async (withReport: boolean) => {
+    const edited = issues.filter((i) => edits[i.key] !== undefined || items[i.key]?.edited !== undefined).length;
+    if (edited && !window.confirm(`Исправленных вручную статусов: ${edited}. Новая генерация заменит их текстом модели. Продолжить?${withReport ? ' Чтобы отправить в таблицу правки, нажмите «Отмена», затем «Заполнить отчёт».' : ''}`)) return;
+    try { await saveEdits(); } catch (e: any) { toast.error(`Правка не сохранена: ${e.message}`); return; }
     setConfirmAll(false);
     setErrs({});
     setProgress({ done: 0, total: issues.length });
@@ -118,13 +153,14 @@ export function StatusesSection({ search }: { search: string }) {
   }, [finishAll]);
 
   const copy = async (it: Item) => {
-    const text = edits[it.key] !== undefined ? `${it.date}: ${edits[it.key]}` : full(it, owner);
+    const text = `${it.date}: ${edits[it.key] ?? shown(it, owner)}`;
     (await copyText(text)) ? toast.success('Статус скопирован') : toast.error('Не удалось скопировать');
   };
 
   const fillReport = async () => {
     setReporting(true);
     try {
+      await saveEdits(); // в таблицу уходит сохранённый текст
       const r = await runJob('jira-sheets-report', '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'report', days }) });
       const d = r.data ?? {};
       if (!r.ok) throw new Error(d.error || 'Ошибка');
@@ -227,10 +263,13 @@ export function StatusesSection({ search }: { search: string }) {
             {it && (
               <>
                 <div>
-                  <p className="text-xs text-muted-foreground mb-1">Статус от {it.date}</p>
+                  <p className="text-xs text-muted-foreground mb-1">Статус от {it.date}{edits[iss.key] !== undefined ? ' · сохраняю правку' : it.edited !== undefined ? ' · исправлен' : ''}</p>
                   <textarea
-                    value={edits[iss.key] ?? selfToI(it.text, owner)}
+                    value={edits[iss.key] ?? shown(it, owner)}
                     onChange={(e) => setEdits((m) => ({ ...m, [iss.key]: e.target.value }))}
+                    onBlur={() => { if (edits[iss.key] !== undefined) autoSave(); }}
+                    readOnly={isBusy || generating || reporting}
+                    maxLength={10000}
                     rows={3}
                     className="w-full resize-y rounded-md border bg-background p-2 text-sm"
                   />
