@@ -12,6 +12,7 @@ import { buildStatus, listStatusIssues, statusDays, type StatusItem } from '@/li
 import { logError } from '@/lib/error-log';
 
 const KIND = 'statuses';
+const KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
 type Saved = { items: Record<string, StatusItem> };
 
 async function load(userId: string): Promise<Saved> {
@@ -48,10 +49,12 @@ export async function POST(req: NextRequest) {
   const userId = session.user.id;
   const body = await req.json().catch(() => ({}));
   const days = statusDays(body.days);
-  if (body.action === 'report') return runMaybeAsJob(req, userId, 'jira-sheets-report', () => fillReport(userId, days));
+  // Ключи задач, которые пользователь снял с отчёта; остальные со статусом попадают в таблицу.
+  const exclude = new Set<string>(Array.isArray(body.exclude) ? body.exclude.map(String).filter((k: string) => KEY_RE.test(k)) : []);
+  if (body.action === 'report') return runMaybeAsJob(req, userId, 'jira-sheets-report', () => fillReport(userId, days, exclude));
   if (body.action === 'all') return runMaybeAsJob(req, userId, 'jira-statuses-all', (ctx) => generateAll(userId, days, !!body.report, ctx));
   const key = String(body?.key ?? '').trim();
-  if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) return NextResponse.json({ error: 'Некорректный ключ задачи' }, { status: 400 });
+  if (!KEY_RE.test(key)) return NextResponse.json({ error: 'Некорректный ключ задачи' }, { status: 400 });
   return runMaybeAsJob(req, userId, `jira-status:${key}`, () => generateStatus(userId, key));
 }
 
@@ -111,7 +114,7 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
   let sheet: any = null;
   if (report && !stopped) {
     await ctx.setProgress({ done, total, failed: failed.length, stage: 'report' });
-    const r = await fillReport(userId, days);
+    const r = await fillReport(userId, days, new Set()); // статусы только что сгенерированы: в отчёт идут все
     sheet = await r.json().catch(() => null);
     if (!r.ok) sheet = { error: sheet?.error ?? 'Отчёт не заполнен' };
   }
@@ -121,15 +124,17 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
 const ruDate = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
 
 // Отправляет в Google Таблицу (через скрипт Apps Script) новую вкладку с датой сегодня: по строке на задачу со статусом.
-// Задачи те же, что на вкладке за выбранный период: открытые и изменённые за период.
-async function fillReport(userId: string, days: number) {
+// Задачи те же, что на вкладке за выбранный период: открытые и изменённые за период, кроме снятых пользователем.
+async function fillReport(userId: string, days: number, exclude: Set<string>) {
   try {
     const cfg = await getSheetsConfig(userId);
     if (!cfg) return NextResponse.json({ error: 'Таблица не подключена (раздел "Подключения", Google Таблица)' }, { status: 400 });
     const saved = await load(userId);
     const { issues } = await listStatusIssues(userId, days);
-    const withStatus = issues.filter((i) => saved.items[i.key]);
-    if (withStatus.length === 0) return NextResponse.json({ error: 'Нет сформированных статусов' }, { status: 400 });
+    const generated = issues.filter((i) => saved.items[i.key]);
+    if (generated.length === 0) return NextResponse.json({ error: 'Нет сформированных статусов' }, { status: 400 });
+    const withStatus = generated.filter((i) => !exclude.has(i.key));
+    if (withStatus.length === 0) return NextResponse.json({ error: 'Не выбрано ни одной задачи для отчёта' }, { status: 400 });
 
     // Даты начала, срока и закрытия; запросы по 100 ключей, иначе Jira вернёт только первую сотню.
     const meta = new Map<string, { created: string; duedate: string; resolved: string }>();

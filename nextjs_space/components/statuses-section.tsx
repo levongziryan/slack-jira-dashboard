@@ -21,6 +21,9 @@ interface Issue { key: string; summary: string; status: string; done?: boolean }
 
 const ALL_JOB = 'jira-statuses-all';
 const DAYS_KEY = 'statuses-days';
+// Снятые с отчёта задачи: ключ -> generatedAt статуса, с которого снята. После новой генерации статуса
+// метка устаревает, и задача снова выбрана: по умолчанию в отчёт идут все сгенерированные.
+const EXCLUDE_KEY = 'statuses-excluded';
 const PERIODS = [3, 7, 14];
 const DEFAULT_DAYS = 7;
 
@@ -43,6 +46,7 @@ export function StatusesSection({ search }: { search: string }) {
   const [reporting, setReporting] = useState(false);
   const [confirmReport, setConfirmReport] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [excludedAt, setExcludedAt] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -61,6 +65,27 @@ export function StatusesSection({ search }: { search: string }) {
     if (PERIODS.includes(n) && n !== DEFAULT_DAYS) setDays(n);
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    try { setExcludedAt(JSON.parse(window.localStorage.getItem(EXCLUDE_KEY) || '{}') || {}); } catch {}
+  }, []);
+
+  const isExcluded = (key: string) => !!items[key] && excludedAt[key] === items[key].generatedAt;
+  const saveExcluded = (next: Record<string, string>) => {
+    setExcludedAt(next);
+    window.localStorage.setItem(EXCLUDE_KEY, JSON.stringify(next));
+  };
+  const toggleInReport = (key: string) => {
+    const it = items[key];
+    if (!it) return;
+    const next = { ...excludedAt };
+    if (isExcluded(key)) delete next[key]; else next[key] = it.generatedAt;
+    saveExcluded(next);
+  };
+  const setAllInReport = (on: boolean) =>
+    saveExcluded(on ? {} : Object.fromEntries(issues.filter((i) => items[i.key]).map((i) => [i.key, items[i.key].generatedAt])));
+  const withStatus = issues.filter((i) => items[i.key]);
+  const excludedKeys = withStatus.filter((i) => isExcluded(i.key)).map((i) => i.key);
+  const inReport = withStatus.length - excludedKeys.length;
 
   const setBusyKey = (k: string, on: boolean) => setBusy((s) => { const n = new Set(s); on ? n.add(k) : n.delete(k); return n; });
 
@@ -125,7 +150,7 @@ export function StatusesSection({ search }: { search: string }) {
   const fillReport = async () => {
     setReporting(true);
     try {
-      const r = await runJob('jira-sheets-report', '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'report', days }) });
+      const r = await runJob('jira-sheets-report', '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'report', days, exclude: excludedKeys }) });
       const d = r.data ?? {};
       if (!r.ok) throw new Error(d.error || 'Ошибка');
       toast.success(`Отчёт: вкладка ${d.tab}, строк ${d.rows}`);
@@ -181,9 +206,17 @@ export function StatusesSection({ search }: { search: string }) {
             <button onClick={() => setConfirmReport(false)} className="text-sm text-muted-foreground underline">Отмена</button>
           </>
         ) : (
-          <button onClick={() => { setConfirmReport(true); setConfirmAll(false); }} disabled={generating || Object.keys(items).length === 0} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50">
+          <button onClick={() => { setConfirmReport(true); setConfirmAll(false); }} disabled={generating || inReport === 0} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50">
             <FileSpreadsheet className="h-4 w-4" />Заполнить отчёт
           </button>
+        )}
+        {withStatus.length > 0 && (
+          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+            В отчёт: {inReport} из {withStatus.length}
+            {excludedKeys.length > 0
+              ? <button onClick={() => setAllInReport(true)} disabled={generating} className="underline disabled:opacity-50">выбрать все</button>
+              : <button onClick={() => setAllInReport(false)} disabled={generating} className="underline disabled:opacity-50">снять все</button>}
+          </span>
         )}
         <p className="text-sm text-muted-foreground">
           Мои задачи {projects.length ? projects.join(', ') : 'во всех проектах'}: {issues.length}
@@ -205,15 +238,24 @@ export function StatusesSection({ search }: { search: string }) {
       {pg.visible.map((iss) => {
         const it = items[iss.key];
         const isBusy = busy.has(iss.key);
+        const off = isExcluded(iss.key);
         return (
-          <div key={iss.key} className="rounded-xl border bg-card p-4 space-y-3">
+          <div key={iss.key} className={`rounded-xl border bg-card p-4 space-y-3 transition ${off ? 'opacity-60' : ''}`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-3">
+              {it && (
+                <input type="checkbox" checked={!off} onChange={() => toggleInReport(iss.key)} disabled={generating}
+                  title={off ? 'Не попадёт в отчёт. Отметить, чтобы добавить' : 'Попадёт в отчёт. Снять, чтобы исключить'}
+                  aria-label={`Задача ${iss.key} в отчёте`}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default" />
+              )}
               <div className="min-w-0">
                 <a href={`${baseUrl}/browse/${iss.key}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
                   {iss.key}<ExternalLink className="h-3 w-3" />
                 </a>
                 <p className="text-sm">{it?.summary || iss.summary}</p>
-                <p className="text-xs text-muted-foreground">{iss.done ? `${iss.status} (закрыта)` : iss.status}{it?.duedate ? ` · срок ${fmt(it.duedate)}` : ''}</p>
+                <p className="text-xs text-muted-foreground">{iss.done ? `${iss.status} (закрыта)` : iss.status}{it?.duedate ? ` · срок ${fmt(it.duedate)}` : ''}{off ? ' · не в отчёте' : ''}</p>
+              </div>
               </div>
               <button onClick={() => generateOne(iss.key)} disabled={isBusy || generating}
                 className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs disabled:opacity-50">
