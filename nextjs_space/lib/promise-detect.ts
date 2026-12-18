@@ -92,7 +92,7 @@ export async function detectPromises(
           messages: [{ role: 'system', content: system }, { role: 'user', content }],
           max_tokens: maxTokens,
           response_format: { type: 'json_object' },
-        }, userId);
+        }, userId, 'promises');
         const data: any = await res.json();
         if (!res.ok) { lastErr = `HTTP ${res.status}: ${String(data?.error?.message ?? '').slice(0, 200)}`; break; }
         const raw = String(data?.choices?.[0]?.message?.content ?? '');

@@ -13,6 +13,7 @@ const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
 
 import { getLlmConfig } from '@/lib/config';
+import { recordLlmUsage, type LlmTask } from '@/lib/llm-usage';
 
 export async function llmConfigured(userId?: string): Promise<boolean> {
   return Boolean(await getLlmConfig(userId));
@@ -33,12 +34,13 @@ export function extractJson(text: string): string {
 
 type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 
+// task: за что платим, попадает в метрики расхода. purpose выбирает модель.
 export async function llmChatCompletion(body: {
   messages: ChatMessage[];
   max_tokens?: number;
   temperature?: number;
   response_format?: { type: string };
-}, userId?: string, purpose: 'default' | 'reports' = 'default') {
+}, userId: string | undefined, task: LlmTask, purpose: 'default' | 'reports' = 'default') {
   const conf = await getLlmConfig(userId, purpose);
   if (!conf) {
     throw new Error('Ключ Anthropic не задан');
@@ -75,9 +77,19 @@ export async function llmChatCompletion(body: {
     signal: AbortSignal.timeout(120_000),
   });
 
+  // Тело читаем сразу, чтобы записать расход, даже если вызывающий код ответ не разбирает.
+  // Ошибку чтения отдаём при разборе, как раньше.
+  let raw = '';
+  let readError: unknown = null;
+  try { raw = await res.text(); } catch (e) { readError = e; }
+  const parseBody = (): any => { if (readError) throw readError; return JSON.parse(raw); };
+
   if (!res.ok) {
-    const errBody = await res.clone().text().catch(() => '');
-    console.error(`[llm] Anthropic HTTP ${res.status}, model=${model}: ${errBody.slice(0, 500)}`);
+    console.error(`[llm] Anthropic HTTP ${res.status}, model=${model}: ${raw.slice(0, 500)}`);
+  } else {
+    let usage: any = null;
+    try { usage = parseBody()?.usage; } catch { /* ответ не прочитан: расход неизвестен */ }
+    await recordLlmUsage(userId, task, model, usage);
   }
 
   // Приводим ответ к форме {choices:[{message:{content}}]}, которую
@@ -86,7 +98,7 @@ export async function llmChatCompletion(body: {
     ok: res.ok,
     status: res.status,
     json: async () => {
-      const data = await res.json();
+      const data = parseBody();
       if (!res.ok) return data;
       const text = (data.content ?? [])
         .filter((b: any) => b.type === 'text')
@@ -100,7 +112,7 @@ export async function llmChatCompletion(body: {
       if (!text.trim()) console.error('[llm] пустой текстовый ответ модели', JSON.stringify(meta));
       return { choices: [{ message: { content: wantsJson ? extractJson(text) : text } }], _meta: meta };
     },
-    text: async () => res.text(),
+    text: async () => { if (readError) throw readError; return raw; },
   };
   return shimmed as unknown as Response;
 }
