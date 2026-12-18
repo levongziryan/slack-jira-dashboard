@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       const models = [...new Set([cfgDefault?.model, cfgReports?.model].filter(Boolean))] as string[];
       for (const [i, purpose] of (['default', 'reports'] as const).entries()) {
         if (i === 1 && models.length < 2) break;
-        const res = await llmChatCompletion({ messages: [{ role: 'user', content: 'ok' }], max_tokens: 8 }, uid, purpose);
+        const res = await llmChatCompletion({ messages: [{ role: 'user', content: 'ok' }], max_tokens: 8 }, uid, 'test', purpose);
         if (!res.ok) {
           const d: any = await res.json().catch(() => null);
           return NextResponse.json({ ok: false, detail: `${models[i]}: HTTP ${res.status}: ${String(d?.error?.message ?? '').slice(0, 140)}` });

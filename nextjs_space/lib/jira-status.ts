@@ -289,7 +289,7 @@ ${artifactText}`;
       messages: [{ role: 'user', content: prompt }],
       max_tokens: maxTokens,
       response_format: { type: 'json_object' },
-    }, userId, 'reports');
+    }, userId, 'status', 'reports');
     if (!llmRes.ok) throw new Error(`Модель не ответила (HTTP ${llmRes.status})`);
     const d: any = await llmRes.json().catch(() => null);
     const raw = String(d?.choices?.[0]?.message?.content ?? '');

@@ -19,6 +19,8 @@ import { SuggestRulesModal } from '@/components/suggest-rules-modal';
 import { ConnectionsModal } from '@/components/connections-modal';
 import { AppearanceModal } from '@/components/appearance-modal';
 import { ErrorLogModal } from '@/components/error-log-modal';
+import { MetricsModal } from '@/components/metrics-modal';
+import { VisitTracker } from '@/components/visit-tracker';
 import { AppMenu } from '@/components/app-menu';
 import { ErrorReporter } from '@/components/error-reporter';
 import { runJob } from '@/lib/run-job';
@@ -87,6 +89,7 @@ export function DashboardClient({ userName }: Props) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [showAppearance, setShowAppearance] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [showMetrics, setShowMetrics] = useState(false);
   const [recentErrors, setRecentErrors] = useState(0);
 
   useEffect(() => {
@@ -211,6 +214,7 @@ export function DashboardClient({ userName }: Props) {
               onPriorities={() => setShowSettings(true)}
               onSuggestRules={() => setShowSuggestRules(true)}
               onAppearance={() => setShowAppearance(true)}
+              onMetrics={() => setShowMetrics(true)}
               onErrors={() => setShowErrors(true)}
               onSignOut={() => signOut({ redirectTo: '/login' })}
             />
@@ -479,7 +483,9 @@ export function DashboardClient({ userName }: Props) {
       {showAdd && <AddPromiseModal onClose={() => setShowAdd(false)} onCreated={refresh} />}
       {showAppearance && <AppearanceModal onClose={() => setShowAppearance(false)} />}
       {showErrors && <ErrorLogModal onClose={() => { setShowErrors(false); loadErrorCount(); }} onChanged={loadErrorCount} />}
+      {showMetrics && <MetricsModal onClose={() => setShowMetrics(false)} />}
       <ErrorReporter />
+      <VisitTracker />
       {showConnections && <ConnectionsModal onClose={() => setShowConnections(false)} onSaved={() => { refresh(); setSettingsVersion((v) => v + 1); }} />}
       {showSuggestRules && <SuggestRulesModal onClose={() => setShowSuggestRules(false)} />}
       {showSettings && <PrioritySettingsModal onClose={() => setShowSettings(false)} onChanged={() => { refresh(); loadRules(); }} />}
