@@ -74,6 +74,8 @@ export async function detectPromises(
     : allLevels;
   if (items.length === 0 || suggestOff(levels)) return { out, okIdx };
   if (!(await llmConfigured(userId))) return { out, okIdx, error: 'Ключ Anthropic не задан' };
+  // Направление, если модель его не указала: в чужих сообщениях Slack это может быть только входящее.
+  const implied = levels.mine === null ? 'incoming' : 'mine';
   const today = new Date().toISOString().slice(0, 10);
   const owner = await getOwnerNames(userId);
   const me = owner.primary || 'пользователь дашборда';
@@ -111,7 +113,7 @@ export async function detectPromises(
       if (typeof p?.i !== 'number' || p.promise === false || !p?.action) continue;
       const item = chunk.find((m) => m.i === p.i);
       if (!item) continue;
-      const direction = p.direction === 'incoming' ? 'incoming' : 'mine';
+      const direction: Detected['direction'] = p.direction === 'incoming' || p.direction === 'mine' ? p.direction : implied;
       // Обещать может только автор текста: чужой текст не бывает моим обещанием, и наоборот.
       if (kind === 'jira' || kind === 'telegram') {
         const byMe = item.author === me || isSelfName(item.author, owner.variants);

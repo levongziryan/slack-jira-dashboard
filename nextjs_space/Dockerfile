@@ -13,6 +13,8 @@ RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate
+# Тесты до сборки: если они упали, образ не публикуется и на сервер не попадает.
+RUN npm test
 RUN npm run build
 
 FROM base AS runner
