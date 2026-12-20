@@ -1,4 +1,4 @@
-// Входящие обещания из тредов Slack, где я участвовал, но меня не тегнули.
+// Шаг 5: обещания мне из тредов Slack, где я участвовал, но меня не тегнули.
 // Треды берутся из моих сообщений (поиск from:me): если моё сообщение в треде, тред читается целиком
 // (conversations.replies), и сообщения других людей за последние 14 дней отправляются на анализ.
 // Сообщения с тегом меня пропускаются: их уже разбирает анализ упоминаний.
@@ -11,8 +11,8 @@ import { resolveSlackNames, SLACK_ID_RE } from '@/lib/slack-users';
 import { buildPermalink, getWorkspaceUrl } from '@/lib/slack-links';
 import { threadTsFromPermalink } from '@/lib/slack-sync';
 import { getOwnerNames } from '@/lib/config';
-import type { SuggestLevels } from '@/lib/suggest-levels';
-import { isMuted, type SuggestRuleLite } from '@/lib/suggest-rules';
+import { isMuted } from '@/lib/suggest-rules';
+import type { SlackRefresh } from '@/lib/slack/context';
 
 const MAX_THREADS = 15;
 const MAX_MESSAGES = 40;
@@ -20,20 +20,13 @@ const WINDOW_DAYS = 14;
 
 type Thread = { channelId: string; channel: string; threadTs: string };
 
-export async function collectThreadIncoming(opts: {
-  uid: string;
-  token: string;
-  slackUserId: string;
-  ownMatches: any[];
-  allowed: Set<string>;
-  stopWords: string[];
-  since?: Date | null;
-  levels: SuggestLevels;
-  muteRules: SuggestRuleLite[];
-}): Promise<{ suggested: number; analyzed: number; threads: number; error?: string }> {
-  const { uid, token, slackUserId, ownMatches, allowed, stopWords } = opts;
+export async function collectThreadIncoming(
+  ctx: SlackRefresh,
+  ownMatches: any[],
+): Promise<{ suggested: number; analyzed: number; threads: number; error?: string }> {
+  const { uid, token, slackUserId, allowed, stopWords, muteRules, levels, syncSince } = ctx;
   const windowStart = Date.now() - WINDOW_DAYS * 86400000;
-  const fromMs = opts.since && opts.since.getTime() > windowStart ? opts.since.getTime() : windowStart;
+  const fromMs = syncSince && syncSince.getTime() > windowStart ? syncSince.getTime() : windowStart;
 
   // Треды, в которых я писал (свежие сначала).
   const threads = new Map<string, Thread>();
@@ -44,7 +37,7 @@ export async function collectThreadIncoming(opts: {
     if (!channelId || !threadTs) continue;
     if (allowed.size > 0 && !allowed.has(channelId.toUpperCase())) continue;
     if (Number(m?.ts ?? 0) * 1000 < fromMs) continue;
-    if (isMuted(opts.muteRules, { channelId })) continue;
+    if (isMuted(muteRules, { channelId })) continue;
     const key = `${channelId}:${threadTs}`;
     if (!threads.has(key)) threads.set(key, { channelId, channel: String(m?.channel?.name ?? channelId), threadTs });
     if (threads.size >= MAX_THREADS) break;
@@ -86,7 +79,7 @@ export async function collectThreadIncoming(opts: {
     ? await resolveSlackNames(token, [...new Set(unseen.map((m) => m.user).filter((u) => SLACK_ID_RE.test(u)))])
     : new Map<string, string>();
   const fresh = unseen
-    .filter((m) => !isMuted(opts.muteRules, { author: names.get(m.user) ?? m.user }))
+    .filter((m) => !isMuted(muteRules, { author: names.get(m.user) ?? m.user }))
     .sort((a, b) => Number(b.ts) - Number(a.ts))
     .slice(0, MAX_MESSAGES);
   if (fresh.length === 0) return { suggested: 0, analyzed: 0, threads: threads.size, error: scopeError || undefined };
@@ -102,7 +95,7 @@ export async function collectThreadIncoming(opts: {
     })),
     'slack-thread',
     uid,
-    opts.levels,
+    levels,
   );
   if (det.error) return { suggested: 0, analyzed: fresh.length, threads: threads.size, error: det.error };
 
