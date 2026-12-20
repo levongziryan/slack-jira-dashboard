@@ -31,8 +31,7 @@ export const SETTING_DEFS = {
   SUGGEST_JIRA_INCOMING: { secret: false, service: 'jira', label: 'Предложения: что обещали мне в Jira', pattern: SUGGEST_PATTERN, hint: 'off' },
   JIRA_SYNC_SINCE: { secret: false, service: 'jira', label: 'Загружать данные Jira начиная с даты (пусто: без ограничения)', pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'ГГГГ-ММ-ДД' },
   JIRA_TASKS_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Задачи Jira" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
-  JIRA_REPORT_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Отчет Jira" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
-  JIRA_STATUS_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Статусы" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
+  JIRA_REPORT_PROJECTS: { secret: false, service: 'jira', label: 'Проекты для вкладки "Отчёт Jira" (ключи через запятую)', pattern: /^[A-Z][A-Z0-9_]{1,19}(\s*,\s*[A-Z][A-Z0-9_]{1,19})*$/i, hint: 'ABC, XYZ (пусто: все проекты)' },
   TELEGRAM_API_ID: { secret: false, service: 'telegram', label: 'api_id (my.telegram.org, раздел API development tools)', pattern: /^\d{3,12}$/, hint: '1234567' },
   TELEGRAM_API_HASH: { secret: true, service: 'telegram', label: 'api_hash (оттуда же)', pattern: /^[0-9a-f]{32}$/, hint: '32 символа' },
   TELEGRAM_SESSION: { secret: true, service: 'telegram', label: 'Сеанс Telegram', pattern: /^[A-Za-z0-9+/=_-]{20,4000}$/, hint: '' },
@@ -44,6 +43,7 @@ export const SETTING_DEFS = {
   SHEETS_WEBHOOK_URL: { secret: false, service: 'sheets', label: 'Адрес веб-приложения Apps Script', pattern: /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/, hint: 'https://script.google.com/macros/s/.../exec' },
   BACKUP_PASSPHRASE: { secret: true, service: 'sheets', label: 'Пароль шифрования бэкапа на Google Диске (сохраните отдельно: без него бэкап не открыть)', pattern: /^\S.{10,199}$/, hint: 'не короче 12 символов' },
   SHEETS_WEBHOOK_TOKEN: { secret: true, service: 'sheets', label: 'Секрет из скрипта (SECRET)', pattern: /^[^\s]{16,200}$/, hint: '' },
+  SHEETS_MARKET: { secret: false, service: 'sheets', label: 'Рынок: значение второй колонки отчёта', pattern: /^[^\r\n]{1,60}$/, hint: 'пусто: колонка не заполняется' },
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFS;

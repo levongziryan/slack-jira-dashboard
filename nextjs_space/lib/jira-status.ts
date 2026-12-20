@@ -7,7 +7,7 @@ import { personalize } from '@/lib/names';
 import { minskPeriod } from '@/lib/dashboard-title';
 import { getOwnerNames, getJiraConfig } from '@/lib/config';
 
-// Периоды для вкладки «Статусы», в днях. Тот же набор, что у «Отчета Jira».
+// Периоды вкладки «Отчёт Jira», в днях.
 export const STATUS_PERIODS = [3, 7, 14] as const;
 export const DEFAULT_STATUS_DAYS = 7;
 export const statusDays = (v: unknown): number => {
@@ -59,17 +59,17 @@ const headTail = (s: string, n: number) => {
 };
 const trunc = (s: string, n: number) => ((s ?? '').length > n ? (s ?? '').slice(0, n) + '…' : (s ?? ''));
 
-export interface StatusIssue { key: string; summary: string; status: string; done: boolean; updated: string }
+export interface StatusIssue { key: string; summary: string; status: string; done: boolean; updated: string; project: string }
 
 // Задачи владельца для статусов: все открытые плюс любые, изменённые за период (в том числе закрытые).
-// Проекты берутся из настройки JIRA_STATUS_PROJECTS; пустая настройка означает все проекты.
+// Проекты берутся из настройки JIRA_REPORT_PROJECTS; пустая настройка означает все проекты.
 export async function listStatusIssues(userId: string, days: number): Promise<{ issues: StatusIssue[]; projects: string[] }> {
-  const projects = (await getJiraConfig(userId))?.statusProjects ?? [];
+  const projects = (await getJiraConfig(userId))?.reportProjects ?? [];
   const projPart = projects.length ? ` AND project in (${projects.join(',')})` : '';
   const jql = `assignee = currentUser()${projPart} AND (statusCategory != Done OR updated >= -${statusDays(days)}d) ORDER BY updated DESC`;
   const issues: StatusIssue[] = [];
   for (let start = 0; start < 500; start += 100) {
-    const d = await searchIssues(jql, start, 100, '', 'key,summary,status,updated', userId);
+    const d = await searchIssues(jql, start, 100, '', 'key,summary,status,updated,project', userId);
     for (const i of d.issues ?? []) {
       issues.push({
         key: i.key,
@@ -77,6 +77,7 @@ export async function listStatusIssues(userId: string, days: number): Promise<{ 
         status: i.fields?.status?.name ?? '',
         done: i.fields?.status?.statusCategory?.key === 'done',
         updated: i.fields?.updated ?? '',
+        project: i.fields?.project?.name || i.fields?.project?.key || i.key.split('-')[0],
       });
     }
     if ((d.issues ?? []).length < 100 || issues.length >= (d.total ?? 0)) break;

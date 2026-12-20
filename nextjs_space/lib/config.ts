@@ -9,7 +9,7 @@ import { SETTING_DEFS, getUserSettings, type SettingKey } from '@/lib/settings';
 import { parseSuggestLevel, type SuggestLevels } from '@/lib/suggest-levels';
 import { parseStopWords } from '@/lib/stopwords';
 
-export type JiraConfig = { baseUrl: string; pat: string; tasksProjects: string[]; reportProjects: string[]; statusProjects: string[] };
+export type JiraConfig = { baseUrl: string; pat: string; tasksProjects: string[]; reportProjects: string[] };
 
 // "abc, XYZ" -> ['ABC','XYZ'] без дублей
 export function parseProjectKeys(v: string): string[] {
@@ -60,7 +60,6 @@ export async function getJiraConfig(userId?: string): Promise<JiraConfig | null>
     pat,
     tasksProjects: parseProjectKeys(await value(userId, 'JIRA_TASKS_PROJECTS')),
     reportProjects: parseProjectKeys(await value(userId, 'JIRA_REPORT_PROJECTS')),
-    statusProjects: parseProjectKeys(await value(userId, 'JIRA_STATUS_PROJECTS')),
   };
 }
 
@@ -131,3 +130,6 @@ export async function getSuggestLevels(source: 'slack' | 'jira' | 'telegram', us
 export async function getStopWords(userId?: string): Promise<string[]> {
   return parseStopWords(await value(userId, 'SLACK_STOP_WORDS'));
 }
+
+// Значение колонки «рынок» в отчёте Google-таблицы; пусто: колонка остаётся пустой.
+export const getSheetsMarket = (userId?: string): Promise<string> => value(userId, 'SHEETS_MARKET');
