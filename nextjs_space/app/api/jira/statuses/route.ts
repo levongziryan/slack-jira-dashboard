@@ -3,12 +3,13 @@ export const maxDuration = 300;
 
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { getJiraConfig, getSheetsConfig } from '@/lib/config';
+import { getJiraConfig, getSheetsConfig, getSheetsMarket } from '@/lib/config';
 import { jiraBaseUrl, searchIssues } from '@/lib/jira';
 import { minskPeriod } from '@/lib/dashboard-title';
 import { patchCacheItem, readCache, setCacheItem } from '@/lib/jira-cache';
 import { runMaybeAsJob, type JobContext } from '@/lib/jobs';
 import { buildStatus, listStatusIssues, statusDays, type StatusItem } from '@/lib/jira-status';
+import { generateOverview, readOverview } from '@/lib/jira-report';
 import { logError } from '@/lib/error-log';
 
 const KIND = 'statuses';
@@ -33,8 +34,8 @@ export async function GET(req: NextRequest) {
     const cfg = await getJiraConfig(userId);
     if (!cfg) return NextResponse.json({ error: 'Jira не настроена (раздел "Подключения")' }, { status: 400 });
     const days = statusDays(req.nextUrl.searchParams.get('days'));
-    const [{ issues, projects }, saved, baseUrl] = await Promise.all([listStatusIssues(userId, days), load(userId), jiraBaseUrl(userId)]);
-    return NextResponse.json({ projects, days, baseUrl, issues, items: saved.items });
+    const [{ issues, projects }, saved, overview, baseUrl] = await Promise.all([listStatusIssues(userId, days), load(userId), readOverview(userId), jiraBaseUrl(userId)]);
+    return NextResponse.json({ projects, days, baseUrl, issues, items: saved.items, overview });
   } catch (e: any) {
     await logError(userId, 'jira/статусы: список', e);
     return NextResponse.json({ error: e.message }, { status: 500 });
@@ -85,7 +86,7 @@ async function generateStatus(userId: string, key: string): Promise<Response> {
   }
 }
 
-// Статусы по всем задачам вкладки (открытые и изменённые за период) на сервере, по две задачи параллельно;
+// Обзор за период и статусы по всем задачам вкладки на сервере, статусы по две задачи параллельно;
 // при report после них отчёт в таблицу. Работа идёт фоновой задачей: можно закрыть вкладку, прогресс виден при возврате.
 async function generateAll(userId: string, days: number, report: boolean, ctx: JobContext): Promise<Response> {
   let issues: { key: string }[];
@@ -122,7 +123,13 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
       await ctx.setProgress({ done, total, failed: failed.length, stage: 'statuses' });
     }
   };
-  await Promise.all([worker(), worker()]);
+  // Обзор и статусы независимы: сбой обзора не отменяет статусы.
+  let overviewError = '';
+  const overview = generateOverview(userId, days).catch(async (e: any) => {
+    overviewError = String(e?.message ?? e).slice(0, 300);
+    await logError(userId, 'jira/обзор за период', e);
+  });
+  await Promise.all([overview, worker(), worker()]);
   await saving;
 
   let sheet: any = null;
@@ -132,7 +139,7 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
     sheet = await r.json().catch(() => null);
     if (!r.ok) sheet = { error: sheet?.error ?? 'Отчёт не заполнен' };
   }
-  return NextResponse.json({ done, total, failed, stopped, report: sheet });
+  return NextResponse.json({ done, total, failed, stopped, overviewError, report: sheet });
 }
 
 const ruDate = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
@@ -161,12 +168,13 @@ async function fillReport(userId: string, days: number, exclude: Set<string>) {
     }
 
     const base = await jiraBaseUrl(userId);
+    const market = await getSheetsMarket(userId);
     // Колонки как на последней странице отчёта: название, рынок, ссылка, статус, дата начала, дедлайн, факт.
     // «Факт» — дата закрытия в Jira, у открытых задач пусто.
     const rows = withStatus.map((i) => {
       const it = saved.items[i.key];
       const m = meta.get(i.key);
-      return [it.summary || i.summary, 'BY', `${base}/browse/${i.key}`, it.edited ?? it.text, ruDate(m?.created), ruDate(m?.duedate), i.done ? ruDate(m?.resolved) : ''];
+      return [it.summary || i.summary, market, `${base}/browse/${i.key}`, it.edited ?? it.text, ruDate(m?.created), ruDate(m?.duedate), i.done ? ruDate(m?.resolved) : ''];
     });
     const today = minskPeriod().todayRu; // дд.мм.гггг
     const tab = today.slice(0, 5);

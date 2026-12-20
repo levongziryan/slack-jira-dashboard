@@ -38,9 +38,9 @@ echo "восстановлено, таблиц: $(wc -l <<< "$BEFORE")"
 docker run --rm --network "$ID" --memory 400m "${EXTRA[@]}" -e DATABASE_URL="$URL" --entrypoint sh "$IMAGE" scripts/migrate.sh 2>&1 | grep -E '^\[migrate\]|rror|applied|pending' || true
 [ "$(psql <<< "SELECT count(*) > 0 FROM \"_prisma_migrations\" WHERE finished_at IS NOT NULL")" = t ] || { echo "ОШИБКА: миграции не применены"; exit 1; }
 AFTER=$(counts)
-# новые таблицы допустимы, пропавшие или изменившиеся строки нет
-LOST=$(grep -vxFf <(echo "$AFTER") <<< "$BEFORE" || true)
-[ -z "$LOST" ] || { echo "ОШИБКА: после миграций изменилось число строк (было):"; echo "$LOST"; exit 1; }
+# миграция может добавить строки и таблицы, но не потерять
+LOST=$(awk 'NR==FNR {after[$1]=$2; next} !($1 in after) || after[$1] < $2 {print $1 ": было " $2 ", стало " ($1 in after ? after[$1] : "нет таблицы")}' <(echo "$AFTER") <(echo "$BEFORE"))
+[ -z "$LOST" ] || { echo "ОШИБКА: после миграций пропали строки:"; echo "$LOST"; exit 1; }
 echo "миграции прошли, строки на месте: $(awk '{n+=$2} END {print n}' <<< "$AFTER")"
 
 ( set -a; . "$DIR/.env"; set +a

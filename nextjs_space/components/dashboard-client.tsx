@@ -10,8 +10,7 @@ import { PromisesSection } from '@/components/promises-section';
 import { WaitingSection } from '@/components/waiting-section';
 import { TrashSection } from '@/components/trash-section';
 import { JiraSection } from '@/components/jira-section';
-import { WeeklyReportSection } from '@/components/weekly-report-section';
-import { StatusesSection } from '@/components/statuses-section';
+import { JiraReportSection } from '@/components/jira-report-section';
 import { toast } from 'sonner';
 import { RefreshButton } from '@/components/refresh-button';
 import { AddPromiseModal } from '@/components/add-promise-modal';
@@ -26,7 +25,7 @@ import { AppMenu } from '@/components/app-menu';
 import { ErrorReporter } from '@/components/error-reporter';
 import { runJob } from '@/lib/run-job';
 import { SafeDate } from '@/components/safe-format';
-import { MessageSquare, ListChecks, Plus, Search, Filter, Bookmark, Trash2, Bug, FileText, MoreHorizontal, ClipboardCheck, ChevronDown } from 'lucide-react';
+import { MessageSquare, ListChecks, Plus, Search, Filter, Bookmark, Trash2, Bug, FileText, MoreHorizontal, ChevronDown } from 'lucide-react';
 
 interface Props { userName: string }
 
@@ -39,7 +38,7 @@ const PROMISE_STATES = [
 ] as const;
 const isPromiseTab = (tab: string) => PROMISE_STATES.some((x) => x.key === tab);
 
-type Tab = 'mentions' | 'waiting' | 'active' | 'suggested' | 'completed' | 'saved' | 'trash' | 'jira' | 'reports' | 'statuses';
+type Tab = 'mentions' | 'waiting' | 'active' | 'suggested' | 'completed' | 'saved' | 'trash' | 'jira' | 'reports';
 
 export function DashboardClient({ userName }: Props) {
   const [ws, setWs] = useState<{ name: string; icon: string | null }>({ name: '', icon: null });
@@ -176,8 +175,7 @@ export function DashboardClient({ userName }: Props) {
     { key: 'mentions', label: 'Упоминания', icon: <MessageSquare className="h-4 w-4" /> },
     { key: 'saved', label: 'Отложенные', icon: <Bookmark className="h-4 w-4" />, badge: savedCount },
     { key: 'jira', label: 'Задачи Jira', icon: <Bug className="h-4 w-4" /> },
-    { key: 'reports', label: 'Отчет Jira', icon: <FileText className="h-4 w-4" /> },
-    { key: 'statuses', label: 'Статусы Jira', icon: <ClipboardCheck className="h-4 w-4" /> },
+    { key: 'reports', label: 'Отчёт Jira', icon: <FileText className="h-4 w-4" /> },
     { key: 'trash', label: 'Корзина', icon: <Trash2 className="h-4 w-4" />, badge: trashCount },
   ];
 
@@ -460,10 +458,7 @@ export function DashboardClient({ userName }: Props) {
           <JiraSection key="ji" search={search} />
         )}
         {tab === 'reports' && (
-          <WeeklyReportSection key="rp" search={search} />
-        )}
-        {tab === 'statuses' && (
-          <StatusesSection key="st" search={search} />
+          <JiraReportSection key="rp" search={search} />
         )}
         {tab === 'trash' && (
           <TrashSection key="tr" reloadToken={refreshKey} search={search} onChange={refresh} />
