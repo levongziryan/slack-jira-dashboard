@@ -50,28 +50,6 @@ export type SettingKey = keyof typeof SETTING_DEFS;
 export const SETTING_KEYS = Object.keys(SETTING_DEFS) as SettingKey[];
 export const isSettingKey = (k: string): k is SettingKey => k in SETTING_DEFS;
 
-// Таблица создаётся при первом обращении, чтобы не требовать ручной миграции
-// (в проекте нет prisma/migrations). DDL совпадает с model UserSetting в schema.prisma.
-let tableReady: Promise<void> | null = null;
-function ensureTable(): Promise<void> {
-  if (tableReady) return tableReady;
-  const p: Promise<void> = prisma
-    .$executeRawUnsafe(
-      'CREATE TABLE IF NOT EXISTS "UserSetting" (' +
-        '"userId" TEXT NOT NULL, "key" TEXT NOT NULL, "value" TEXT NOT NULL, ' +
-        '"updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, ' +
-        'CONSTRAINT "UserSetting_pkey" PRIMARY KEY ("userId","key"), ' +
-        'CONSTRAINT "UserSetting_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE)'
-    )
-    .then(() => undefined)
-    .catch((e: unknown) => {
-      tableReady = null;
-      throw e;
-    });
-  tableReady = p;
-  return p;
-}
-
 // Короткий кэш, чтобы не читать базу и не расшифровывать на каждый вызов API.
 const cache = new Map<string, { at: number; values: Partial<Record<SettingKey, string>> }>();
 const TTL = 30_000;
@@ -79,7 +57,6 @@ const TTL = 30_000;
 export async function getUserSettings(userId: string): Promise<Partial<Record<SettingKey, string>>> {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.at < TTL) return hit.values;
-  await ensureTable();
   const rows = await prisma.userSetting.findMany({ where: { userId } });
   const values: Partial<Record<SettingKey, string>> = {};
   for (const r of rows) {
@@ -93,7 +70,6 @@ export async function getUserSettings(userId: string): Promise<Partial<Record<Se
 
 // value === null удаляет настройку (вернётся значение из окружения, если оно разрешено).
 export async function saveUserSettings(userId: string, changes: Partial<Record<SettingKey, string | null>>): Promise<void> {
-  await ensureTable();
   for (const [k, v] of Object.entries(changes)) {
     if (!isSettingKey(k)) continue;
     if (v === null || v === '') {

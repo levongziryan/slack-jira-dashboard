@@ -4,7 +4,7 @@ import { isIncoming } from '@/lib/promise-source';
 // Метрики продукта за последние 4 календарные недели (с понедельника). Чистый расчёт без обращений к базе.
 
 export const METRIC_WEEKS = 4;
-// Раньше этого дня дата закрытия (completedAt) приблизительная, см. prisma/sql/006.
+// Раньше этого дня дата закрытия (completedAt) приблизительная, см. триггер в миграции 0_init.
 export const EXACT_COMPLETION_SINCE = '2026-12-17';
 const STALE_DAYS = 14;
 
