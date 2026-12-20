@@ -25,9 +25,17 @@ import { AppMenu } from '@/components/app-menu';
 import { ErrorReporter } from '@/components/error-reporter';
 import { runJob } from '@/lib/run-job';
 import { SafeDate } from '@/components/safe-format';
-import { MessageSquare, ListChecks, Plus, Search, Filter, Sparkles, Bookmark, Trash2, Bug, FileText, MoreHorizontal, ClipboardCheck, CheckCircle2, ChevronDown } from 'lucide-react';
+import { MessageSquare, ListChecks, Plus, Search, Filter, Bookmark, Trash2, Bug, FileText, MoreHorizontal, ClipboardCheck, ChevronDown } from 'lucide-react';
 
 interface Props { userName: string }
+
+// Состояния раздела «Обещания»: в меню это один пункт, между ними переключатель внутри раздела.
+const PROMISE_STATES = [
+  { key: 'active', label: 'Активные' },
+  { key: 'suggested', label: 'Предложения' },
+  { key: 'completed', label: 'Выполненные' },
+] as const;
+const isPromiseTab = (tab: string) => PROMISE_STATES.some((x) => x.key === tab);
 
 type Tab = 'mentions' | 'active' | 'suggested' | 'completed' | 'saved' | 'trash' | 'jira' | 'reports' | 'statuses';
 
@@ -162,16 +170,16 @@ export function DashboardClient({ userName }: Props) {
   const priorityChannels = priorityChips.filter((c) => c.kind === 'channel').map((c) => c.value);
 
   const tabs: { key: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { key: 'active', label: 'Активные обещания', icon: <ListChecks className="h-4 w-4" /> },
-    { key: 'suggested', label: 'Предложения', icon: <Sparkles className="h-4 w-4" />, badge: suggestedCount },
+    { key: 'active', label: 'Обещания', icon: <ListChecks className="h-4 w-4" />, badge: suggestedCount },
     { key: 'mentions', label: 'Упоминания', icon: <MessageSquare className="h-4 w-4" /> },
     { key: 'saved', label: 'Отложенные', icon: <Bookmark className="h-4 w-4" />, badge: savedCount },
-    { key: 'completed', label: 'Выполненные', icon: <CheckCircle2 className="h-4 w-4" /> },
     { key: 'jira', label: 'Задачи Jira', icon: <Bug className="h-4 w-4" /> },
     { key: 'reports', label: 'Отчет Jira', icon: <FileText className="h-4 w-4" /> },
     { key: 'statuses', label: 'Статусы Jira', icon: <ClipboardCheck className="h-4 w-4" /> },
     { key: 'trash', label: 'Корзина', icon: <Trash2 className="h-4 w-4" />, badge: trashCount },
   ];
+
+  const isCurrent = (key: Tab) => key === tab || (key === 'active' && isPromiseTab(tab));
 
   // Смена раздела: фильтры сбрасываются, меню "Ещё" и панель фильтров закрываются.
   const selectTab = (key: Tab) => {
@@ -230,9 +238,9 @@ export function DashboardClient({ userName }: Props) {
             <button
               key={t.key}
               onClick={() => selectTab(t.key)}
-              aria-current={tab === t.key ? 'page' : undefined}
+              aria-current={isCurrent(t.key) ? 'page' : undefined}
               className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition ${
-                tab === t.key ? 'bg-primary/10 text-primary font-semibold' : 'text-foreground hover:bg-muted'
+                isCurrent(t.key) ? 'bg-primary/10 text-primary font-semibold' : 'text-foreground hover:bg-muted'
               }`}
             >
               {t.icon}
@@ -263,7 +271,7 @@ export function DashboardClient({ userName }: Props) {
           {tabs.map((t) => (
             <button
               key={t.key}
-              data-active={tab === t.key}
+              data-active={isCurrent(t.key)}
               onClick={() => {
                 const y = window.scrollY;
                 selectTab(t.key);
@@ -276,7 +284,7 @@ export function DashboardClient({ userName }: Props) {
               }}
 
               className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 sm:px-4 py-2.5 sm:py-2 text-sm font-medium border-b-2 transition ${
-                tab === t.key
+                isCurrent(t.key)
                   ? 'border-primary text-primary'
                   : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
@@ -292,6 +300,29 @@ export function DashboardClient({ userName }: Props) {
           ))}
         </div>
       </div>
+
+      {/* Состояние обещаний. Поиск и фильтры при переключении остаются */}
+      {isPromiseTab(tab) && (
+        <div className="max-w-7xl mx-auto px-4 pt-3">
+          <div role="group" aria-label="Состояние обещаний" className="flex gap-1 rounded-xl bg-muted p-1 sm:w-fit">
+            {PROMISE_STATES.map((x) => (
+              <button
+                key={x.key}
+                onClick={() => { setTab(x.key); setOverdue(false); }}
+                aria-pressed={tab === x.key}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-medium transition sm:px-4 sm:py-1.5 sm:text-sm ${
+                  tab === x.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {x.label}
+                {x.key === 'suggested' && suggestedCount > 0 && (
+                  <span className="min-w-[1.25rem] rounded-full bg-primary px-1 text-center text-xs font-bold leading-5 text-primary-foreground">{suggestedCount}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="max-w-7xl mx-auto px-4 py-3">
@@ -449,7 +480,7 @@ export function DashboardClient({ userName }: Props) {
               <button
                 key={t.key}
                 onClick={() => selectTab(t.key)}
-                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm ${tab === t.key ? 'text-primary font-semibold' : 'text-foreground'}`}
+                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm ${isCurrent(t.key) ? 'text-primary font-semibold' : 'text-foreground'}`}
               >
                 {t.icon}
                 <span className="flex-1 text-left">{t.label}</span>
@@ -463,16 +494,16 @@ export function DashboardClient({ userName }: Props) {
             <button
               key={t.key}
               onClick={() => selectTab(t.key)}
-              className={`relative flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium ${tab === t.key ? 'text-primary' : 'text-muted-foreground'}`}
+              className={`relative flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium ${isCurrent(t.key) ? 'text-primary' : 'text-muted-foreground'}`}
             >
               {t.icon}
-              <span className="max-w-full truncate px-1">{t.key === 'active' ? 'Активные' : t.key === 'suggested' ? 'Новые' : t.label}</span>
+              <span className="max-w-full truncate px-1">{t.key === 'jira' ? 'Jira' : t.label}</span>
               {t.badge ? <span className="absolute left-1/2 top-1 ml-2 min-w-[1rem] rounded-full bg-destructive px-1 text-[11px] font-bold leading-4 text-destructive-foreground">{t.badge}</span> : null}
             </button>
           ))}
           <button
             onClick={() => setMoreOpen((v) => !v)}
-            className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium ${tabs.slice(4).some((t) => t.key === tab) || moreOpen ? 'text-primary' : 'text-muted-foreground'}`}
+            className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium ${tabs.slice(4).some((t) => isCurrent(t.key)) || moreOpen ? 'text-primary' : 'text-muted-foreground'}`}
           >
             <MoreHorizontal className="h-4 w-4" />
             <span>Ещё</span>

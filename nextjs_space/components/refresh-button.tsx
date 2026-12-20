@@ -45,7 +45,7 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
           if ((data?.newMentions ?? 0) > 0) parts.push(`новых упоминаний: ${data.newMentions}`);
           if ((data?.newSaved ?? 0) > 0) parts.push(`новых отложенных: ${data.newSaved}`);
           if ((data?.incomingSuggested ?? 0) > 0) parts.push(`входящих обещаний: ${data.incomingSuggested}`);
-          if ((data?.suggested ?? 0) > 0) parts.push(`новых предложений: ${data.suggested} (вкладка «Предложения»)`);
+          if ((data?.suggested ?? 0) > 0) parts.push(`новых предложений: ${data.suggested} («Обещания», «Предложения»)`);
           else if ((data?.diag?.analyzed ?? 0) > 0) parts.push(`проверено новых своих сообщений: ${data.diag.analyzed}, обязательств нет`);
           toast.success(parts.length > 0 ? `Slack обновлён: ${parts.join(', ')}` : 'Slack обновлён, новых данных нет');
         }
@@ -76,7 +76,7 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
         onDone?.();
       } else if (data?.ok) {
         const n = data?.suggested ?? 0;
-        toast.success(n > 0 ? `Jira обновлена: новых предложений ${n} (вкладка «Предложения»)` : (data?.analyzed ?? 0) > 0 ? `Jira обновлена: проверено текстов ${data.analyzed}, обязательств нет` : 'Jira обновлена, новых данных нет');
+        toast.success(n > 0 ? `Jira обновлена: новых предложений ${n} («Обещания», «Предложения»)` : (data?.analyzed ?? 0) > 0 ? `Jira обновлена: проверено текстов ${data.analyzed}, обязательств нет` : 'Jira обновлена, новых данных нет');
         onDone?.();
       } else {
         toast.error(`Jira: ${data?.error ?? 'не удалось обновить'}`, { duration: 15000 });
@@ -115,7 +115,7 @@ export function RefreshButton({ onDone, settingsVersion = 0 }: { onDone: () => v
       toast.info('Telegram: предложения выключены в «Подключениях»');
     } else if (data?.ok) {
       const n = data?.suggested ?? 0;
-      toast.success(n > 0 ? `Telegram: новых предложений ${n} (вкладка «Предложения»)` : (data?.analyzed ?? 0) > 0 ? `Telegram: проверено сообщений ${data.analyzed}, обязательств нет` : 'Telegram: новых сообщений нет');
+      toast.success(n > 0 ? `Telegram: новых предложений ${n} («Обещания», «Предложения»)` : (data?.analyzed ?? 0) > 0 ? `Telegram: проверено сообщений ${data.analyzed}, обязательств нет` : 'Telegram: новых сообщений нет');
       onDone?.();
     } else {
       toast.error(`Telegram: ${data?.error ?? 'не удалось обновить'}`, { duration: 15000 });
