@@ -32,8 +32,7 @@ services:
     ports:
       # только локально на сервере: наружу приложение отдаёт nginx
       - "127.0.0.1:3000:3000"
-    command: >
-      sh -c "for f in prisma/sql/*.sql; do npx prisma db execute --file $$f --schema prisma/schema.prisma || exit 1; done && npm run start"
+    command: sh -c "sh scripts/migrate.sh && npm run start"
 
   proxy:
     # не используется, пока на сервере порты 80/443 заняты nginx (запуск: --profile caddy)

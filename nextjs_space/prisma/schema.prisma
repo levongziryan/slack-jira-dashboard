@@ -173,7 +173,7 @@ model Promise {
   rejectReason String @default("") // "not_promise" | "not_relevant" | "rule", пусто: не указана
   deleted    Boolean  @default(false)
   deletedAt  DateTime?
-  completedAt DateTime? // ставит триггер в базе (prisma/sql/006), из кода не задаётся
+  completedAt DateTime? // ставит триггер в базе (миграция 0_init), из кода не задаётся
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -183,11 +183,11 @@ model Promise {
   @@index([priority])
   @@index([deleted])
   @@index([channelId])
+  @@index([userId, completedAt])
 }
 
-// Сообщения Левона, уже отправленные на анализ обязательств. Нужны, чтобы при каждом
-// обновлении из Slack не гонять в LLM одни и те же сообщения. Таблица также создаётся
-// лениво (CREATE TABLE IF NOT EXISTS) в lib/analyzed.ts, поэтому db push не обязателен.
+// Сообщения пользователя, уже отправленные на анализ обязательств. Нужны, чтобы при каждом
+// обновлении из Slack не гонять в LLM одни и те же сообщения.
 model AnalyzedMessage {
   userId     String
   id         String
@@ -197,24 +197,24 @@ model AnalyzedMessage {
   @@id([userId, id])
 }
 
-// Токены и настройки интеграций пользователя (Slack, Anthropic, Jira). Значения хранятся
-// зашифрованными (AES-256-GCM, lib/crypto.ts). Таблица также создаётся лениво
-// (CREATE TABLE IF NOT EXISTS) в lib/settings.ts, поэтому db push не обязателен.
+// Снимки данных Jira и служебные отметки (lib/jira-cache.ts).
 model JiraCache {
   userId    String
   kind      String
   payload   Json
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @default(now()) @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, kind])
 }
 
+// Токены и настройки интеграций пользователя (Slack, Anthropic, Jira). Секреты зашифрованы
+// (AES-256-GCM, lib/crypto.ts).
 model UserSetting {
   userId    String
   key       String
   value     String
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @default(now()) @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, key])

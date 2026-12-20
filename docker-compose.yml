@@ -28,8 +28,7 @@ services:
     ports:
       # только с этого компьютера: наружу приложение выходит через proxy
       - "127.0.0.1:3000:3000"
-    command: >
-      sh -c "for f in prisma/sql/*.sql; do npx prisma db execute --file $$f --schema prisma/schema.prisma || exit 1; done && npm run start"
+    command: sh -c "sh scripts/migrate.sh && npm run start"
 
   proxy:
     image: caddy:2-alpine
