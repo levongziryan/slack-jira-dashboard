@@ -15,6 +15,7 @@ interface PromiseRow {
   permalink: string;
   priority: boolean;
   note: string;
+  jiraKey?: string;
 }
 
 interface Props {
@@ -31,6 +32,7 @@ export function EditPromiseModal({ promise, onClose, onSaved }: Props) {
   const [deadline, setDeadline] = useState(promise?.deadline ?? '');
   const [permalink, setPermalink] = useState(promise?.permalink ?? '');
   const [priority, setPriority] = useState(promise?.priority ?? false);
+  const [jiraKey, setJiraKey] = useState(promise?.jiraKey ?? '');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -40,13 +42,13 @@ export function EditPromiseModal({ promise, onClose, onSaved }: Props) {
       const res = await fetch(`/api/promises/${promise.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, toWhom, condition, deadline, permalink, priority }),
+        body: JSON.stringify({ action, toWhom, condition, deadline, permalink, priority, jiraKey: jiraKey.trim().toUpperCase() }),
       });
       if (res.ok) {
         toast.success('Сохранено');
         onSaved?.();
       } else {
-        toast.error('Ошибка');
+        toast.error((await res.json().catch(() => ({})))?.error ?? 'Ошибка');
       }
     } catch {
       toast.error('Ошибка сети');
@@ -86,6 +88,11 @@ export function EditPromiseModal({ promise, onClose, onSaved }: Props) {
           <div>
             <label className="text-xs font-medium text-foreground">Slack ссылка</label>
             <input value={permalink} onChange={(e) => setPermalink(e.target.value)}
+              className="w-full mt-1 px-3 py-1.5 text-sm rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-foreground">Задача Jira</label>
+            <input value={jiraKey} onChange={(e) => setJiraKey(e.target.value)} placeholder="ABC-123, пусто: искать в тексте"
               className="w-full mt-1 px-3 py-1.5 text-sm rounded-lg border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring" />
           </div>
           <label className="flex items-center gap-2 text-sm text-foreground">
