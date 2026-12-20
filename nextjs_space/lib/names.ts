@@ -6,8 +6,9 @@
 
 const L = '\\p{L}';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Основа слова для поиска в любом падеже: без последней буквы у слов длиннее 4 букв.
-const stem = (w: string) => esc(w.length > 4 ? w.slice(0, -1) : w);
+// Основа слова для поиска в любом падеже: без последней буквы у слов длиннее 4 букв
+// и у коротких, которые меняют окончание («Анна» -> «Анне», «Юлий» -> «Юлия»).
+const stem = (w: string) => esc(w.length > 4 || (w.length > 2 && /[аяйь]$/i.test(w)) ? w.slice(0, -1) : w);
 
 function ownerPairs(owner: string[] | undefined): [string, string][] {
   const out: [string, string][] = [];
@@ -23,10 +24,12 @@ function selfForm(matchedFirst: string, baseFirst: string): string {
   const m = matchedFirst.toLowerCase();
   const b = baseFirst.toLowerCase();
   if (m === b) return 'я';
-  const tail = m.startsWith(b) ? m.slice(b.length) : m.slice(-2);
-  if (/^(ом|ем|ой|ей)$/.test(tail) || /(ом|ем)$/.test(m)) return 'мной';
-  if (/^(у|ю|е)$/.test(tail)) return 'мне';
-  if (/^(а|я|ы|и)$/.test(tail)) return 'меня';
+  const root = b.replace(/[аяйь]$/, '');
+  const tail = m.startsWith(root) ? m.slice(root.length) : m.slice(-2);
+  if (/^(ом|ем|ой|ей|ою|ею)$/.test(tail)) return 'мной';
+  if (/^[ую]$/.test(tail)) return /[ая]$/.test(b) ? 'меня' : 'мне'; // «вижу Анну», но «передал Ивану»
+  if (tail === 'е') return 'мне';
+  if (/^[аяыи]$/.test(tail)) return 'меня';
   return 'я';
 }
 
@@ -49,7 +52,10 @@ export function selfToI(text: string, owner?: string[]): string {
       });
     }
   }
-  return out;
+  if (out === text) return out;
+  // Предлоги перед местоимением: «с мной» -> «со мной», «к мне» -> «ко мне».
+  return out.replace(new RegExp(`(?<!${L})(с|к)(\\s+)(мной|мне)(?!${L})`, 'giu'), (m, p: string, sp: string, w: string) =>
+    (p.toLowerCase() === 'с') === (w === 'мной') ? `${p}о${sp}${w}` : m);
 }
 
 export function isSelfName(name: string, owner?: string[]): boolean {
