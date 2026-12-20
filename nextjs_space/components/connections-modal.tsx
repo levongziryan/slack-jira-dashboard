@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { X, Loader2, KeyRound, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { ProjectMultiSelect, type ProjectOption } from '@/components/project-multiselect';
+import { ScheduleSettings } from '@/components/schedule-settings';
 import { TelegramLogin } from '@/components/telegram-login';
 import { SUGGEST_OPTIONS } from '@/lib/suggest-levels';
 import { resetOwnerNames } from '@/lib/use-owner';
@@ -14,7 +15,7 @@ const PROJECT_KEYS = ['JIRA_TASKS_PROJECTS', 'JIRA_REPORT_PROJECTS', 'JIRA_STATU
 const CHANNEL_KEY = 'SLACK_CHANNELS';
 const TG_CHATS_KEY = 'TELEGRAM_CHATS';
 // Частота автообновления канала, минуты; пусто - выключено.
-const AUTO_REFRESH_OPTIONS: [string, string][] = [['', 'Выключено'], ['15', 'Каждые 15 минут'], ['30', 'Каждые 30 минут'], ['60', 'Каждый час'], ['120', 'Каждые 2 часа'], ['240', 'Каждые 4 часа']];
+const AUTO_REFRESH_OPTIONS: [string, string][] = [['', 'Выключено'], ['15', 'Каждые 15 минут'], ['30', 'Каждые 30 минут'], ['60', 'Каждый час'], ['120', 'Каждые 2 часа'], ['240', 'Каждые 4 часа'], ['times', 'В точное время (раздел «Расписание»)']];
 // Сеанс Telegram задаётся только входом, в форме его нет.
 const HIDDEN_KEYS = ['TELEGRAM_SESSION'];
 // Даты начала загрузки (ГГГГ-ММ-ДД) редактируются полем выбора даты.
@@ -24,7 +25,7 @@ const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().to
 type Item = {
   key: string;
   label: string;
-  service: 'profile' | 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram';
+  service: 'profile' | 'schedule' | 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram';
   secret: boolean;
   hint: string;
   set: boolean;
@@ -34,6 +35,7 @@ type Item = {
 
 const SERVICES: { id: Item['service']; title: string; help: string }[] = [
   { id: 'profile', title: 'Профиль', help: 'Ваше имя нужно модели, чтобы отличать ваши обещания от чужих, и для замены имени на «я» в статусах и отчёте. Укажите все написания, как вас видят в Slack, Jira и Telegram, через запятую: первое основное.' },
+  { id: 'schedule', title: 'Расписание автообновления', help: 'Общее для Slack, Jira и Telegram. Вне этих дней и часов сервер ничего не загружает, кнопка «Обновить» работает всегда. Частота задаётся у каждого источника ниже.' },
   { id: 'slack', title: 'Slack', help: 'User OAuth Token (xoxp-...) приложения Slack. Нужные права: search:read, reactions:read, reactions:write, users:read, team:read.' },
   { id: 'llm', title: 'Anthropic (анализ обязательств и отчёты)', help: 'API-ключ из console.anthropic.com. Без него не работают предложения обещаний и недельный отчёт.' },
   { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в ABC-123 это ABC). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
@@ -126,6 +128,20 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
   useEffect(() => { loadProjects(false); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Значение настройки с учётом несохранённых правок. Пустая строка удаляет сохранённую настройку.
+  const valueOf = (key: string) => {
+    const it = items.find((x) => x.key === key);
+    return draft[key] ?? (it?.set && !reset[key] ? it.preview : '');
+  };
+  const setValues = (changes: Record<string, string>) => {
+    setDraft((d) => ({ ...d, ...changes }));
+    setReset((r) => {
+      const next = { ...r };
+      for (const [k, v] of Object.entries(changes)) next[k] = v === '' && items.find((x) => x.key === k)?.source === 'user';
+      return next;
+    });
+  };
+
   const dirty = Object.keys(draft).some((k) => draft[k].trim() !== '') || Object.values(reset).some(Boolean);
 
   const save = async () => {
@@ -191,7 +207,10 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                 <section key={svc.id} className="space-y-2">
                   <h3 className="text-sm font-semibold text-foreground">{svc.title}</h3>
                   <p className="text-xs text-muted-foreground">{svc.help}</p>
-                  {rows.map((it) => it.key.startsWith('AUTO_REFRESH_') ? (
+                  {svc.id === 'schedule' ? (
+                    <ScheduleSettings value={valueOf} onChange={setValues}
+                      usesTimes={['SLACK', 'JIRA', 'TELEGRAM'].some((c) => valueOf(`AUTO_REFRESH_${c}`) === 'times')} />
+                  ) : rows.map((it) => it.key.startsWith('AUTO_REFRESH_') ? (
                     <div key={it.key}>
                       <label className="text-xs text-muted-foreground">{it.label}</label>
                       <select
@@ -205,7 +224,7 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                       >
                         {AUTO_REFRESH_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
-                      <p className="mt-0.5 text-xs text-muted-foreground">Сервер обновляет сам, даже когда дашборд закрыт. Проверка раз в 5 минут.</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Сервер обновляет сам, даже когда дашборд закрыт, в дни и часы из раздела «Расписание». Проверка раз в 5 минут.</p>
                     </div>
                   ) : it.key.startsWith('SUGGEST_') ? (
                     <div key={it.key}>
@@ -345,7 +364,7 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                       {projectsAt && <span className="text-xs text-muted-foreground">в списке: {projects.length}</span>}
                     </div>
                   )}
-                  {svc.id !== 'profile' && <div className="flex items-center gap-2">
+                  {svc.id !== 'profile' && svc.id !== 'schedule' && <div className="flex items-center gap-2">
                     <button type="button" onClick={() => test(svc.id)} disabled={testing !== null || dirty}
                       title={dirty ? 'Сначала сохраните изменения' : undefined}
                       className="px-3 py-1.5 text-xs rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 transition">

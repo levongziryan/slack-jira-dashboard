@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { envValue } from '@/lib/config';
 import { SETTING_DEFS, getSettingsOverview, isSettingKey, saveUserSettings, type SettingKey } from '@/lib/settings';
 import { logError } from '@/lib/error-log';
+import { isTimeZone } from '@/lib/schedule';
 
 export async function GET() {
   const session = await auth();
@@ -32,7 +33,7 @@ export async function PUT(request: Request) {
     if (raw === null || raw === '') { changes[k] = null; continue; }
     if (typeof raw !== 'string') return NextResponse.json({ error: `Некорректное значение: ${k}` }, { status: 400 });
     const v = raw.trim();
-    if (!SETTING_DEFS[k].pattern.test(v)) {
+    if (!SETTING_DEFS[k].pattern.test(v) || (k === 'SCHEDULE_TZ' && !isTimeZone(v))) {
       return NextResponse.json({ error: `Неверный формат: ${SETTING_DEFS[k].label}` }, { status: 400 });
     }
     changes[k] = v;

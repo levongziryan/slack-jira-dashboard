@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { encryptText, decryptText } from '@/lib/crypto';
+import { DEFAULT_TZ, TIME_PATTERN } from '@/lib/schedule';
 import { SUGGEST_PATTERN } from '@/lib/suggest-levels';
 
 // Настройки интеграций пользователя. Секретные значения хранятся зашифрованными и в интерфейс
@@ -8,10 +9,15 @@ import { SUGGEST_PATTERN } from '@/lib/suggest-levels';
 export const SETTING_DEFS = {
   OWNER_NAME: { secret: false, service: 'profile', label: 'Ваше имя и фамилия (варианты написания через запятую, первый основной)', pattern: /^[\p{L} .,'-]{2,200}$/u, hint: 'Иван Петров, Ivan Petrov' },
   PROMISE_DEFINITION: { secret: false, service: 'profile', label: 'Что для меня обещание (уточнение для модели)', pattern: /^[\s\S]{1,2000}$/, hint: 'Например: считать обещанием, если я назвал срок или результат ждёт заказчик. Не считать договорённости о созвонах.' },
+  SCHEDULE_TZ: { secret: false, service: 'schedule', label: 'Часовой пояс', pattern: /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+){0,2}$/, hint: DEFAULT_TZ },
+  SCHEDULE_DAYS: { secret: false, service: 'schedule', label: 'Рабочие дни', pattern: /^[1-7](,[1-7]){0,6}$/, hint: 'каждый день' },
+  SCHEDULE_FROM: { secret: false, service: 'schedule', label: 'Обновлять с', pattern: TIME_PATTERN, hint: '00:00' },
+  SCHEDULE_TO: { secret: false, service: 'schedule', label: 'Обновлять до', pattern: TIME_PATTERN, hint: '24:00' },
+  SCHEDULE_TIMES: { secret: false, service: 'schedule', label: 'Точное время обновления', pattern: /^([01]\d|2[0-3]):[0-5]\d(,([01]\d|2[0-3]):[0-5]\d){0,11}$/, hint: '' },
   SLACK_USER_TOKEN: { secret: true, service: 'slack', label: 'Slack User OAuth Token', pattern: /^xoxp-[A-Za-z0-9-]{10,}$/, hint: 'xoxp-...' },
   SLACK_CHANNELS: { secret: false, service: 'slack', label: 'Каналы для мониторинга (пусто: все)', pattern: /^[CGDM][A-Z0-9]{6,}(\s*,\s*[CGDM][A-Z0-9]{6,})*$/i, hint: 'выберите из списка' },
   SLACK_STOP_WORDS: { secret: false, service: 'slack', label: 'Стоп-слова: сообщения с ними не учитываются при поиске ожиданий (через запятую)', pattern: /^[\s\S]{1,2000}$/, hint: 'например: дайджест, ежедневный отчёт' },
-  AUTO_REFRESH_SLACK: { secret: false, service: 'slack', label: 'Автообновление Slack', pattern: /^(0|15|30|60|120|240)$/, hint: 'выкл' },
+  AUTO_REFRESH_SLACK: { secret: false, service: 'slack', label: 'Автообновление Slack', pattern: /^(0|15|30|60|120|240|times)$/, hint: 'выкл' },
   SUGGEST_SLACK_MINE: { secret: false, service: 'slack', label: 'Предложения: мои обещания в Slack', pattern: SUGGEST_PATTERN, hint: '60' },
   SUGGEST_SLACK_INCOMING: { secret: false, service: 'slack', label: 'Предложения: что обещали мне в Slack', pattern: SUGGEST_PATTERN, hint: '60' },
   SLACK_SYNC_SINCE: { secret: false, service: 'slack', label: 'Загружать данные Slack начиная с даты (пусто: без ограничения)', pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'ГГГГ-ММ-ДД' },
@@ -20,7 +26,7 @@ export const SETTING_DEFS = {
   LLM_MODEL_REPORTS: { secret: false, service: 'llm', label: 'Модель для статусов и отчёта (пусто: та же, что выше)', pattern: /^[A-Za-z0-9._-]{3,80}$/, hint: 'claude-sonnet-5-5' },
   JIRA_BASE_URL: { secret: false, service: 'jira', label: 'Адрес Jira', pattern: /^https?:\/\/[^\s]+$/, hint: 'https://jira.example.com' },
   JIRA_PAT: { secret: true, service: 'jira', label: 'Jira Personal Access Token', pattern: /^[^\s]{8,300}$/, hint: '' },
-  AUTO_REFRESH_JIRA: { secret: false, service: 'jira', label: 'Автообновление Jira (обещания и задачи)', pattern: /^(0|15|30|60|120|240)$/, hint: 'выкл' },
+  AUTO_REFRESH_JIRA: { secret: false, service: 'jira', label: 'Автообновление Jira (обещания и задачи)', pattern: /^(0|15|30|60|120|240|times)$/, hint: 'выкл' },
   SUGGEST_JIRA_MINE: { secret: false, service: 'jira', label: 'Предложения: мои обещания в Jira', pattern: SUGGEST_PATTERN, hint: 'off' },
   SUGGEST_JIRA_INCOMING: { secret: false, service: 'jira', label: 'Предложения: что обещали мне в Jira', pattern: SUGGEST_PATTERN, hint: 'off' },
   JIRA_SYNC_SINCE: { secret: false, service: 'jira', label: 'Загружать данные Jira начиная с даты (пусто: без ограничения)', pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'ГГГГ-ММ-ДД' },
@@ -30,7 +36,7 @@ export const SETTING_DEFS = {
   TELEGRAM_API_ID: { secret: false, service: 'telegram', label: 'api_id (my.telegram.org, раздел API development tools)', pattern: /^\d{3,12}$/, hint: '1234567' },
   TELEGRAM_API_HASH: { secret: true, service: 'telegram', label: 'api_hash (оттуда же)', pattern: /^[0-9a-f]{32}$/, hint: '32 символа' },
   TELEGRAM_SESSION: { secret: true, service: 'telegram', label: 'Сеанс Telegram', pattern: /^[A-Za-z0-9+/=_-]{20,4000}$/, hint: '' },
-  AUTO_REFRESH_TELEGRAM: { secret: false, service: 'telegram', label: 'Автообновление Telegram', pattern: /^(0|15|30|60|120|240)$/, hint: 'выкл' },
+  AUTO_REFRESH_TELEGRAM: { secret: false, service: 'telegram', label: 'Автообновление Telegram', pattern: /^(0|15|30|60|120|240|times)$/, hint: 'выкл' },
   SUGGEST_TELEGRAM_MINE: { secret: false, service: 'telegram', label: 'Предложения: мои обещания в Telegram', pattern: SUGGEST_PATTERN, hint: '60' },
   SUGGEST_TELEGRAM_INCOMING: { secret: false, service: 'telegram', label: 'Предложения: что обещали мне в Telegram', pattern: SUGGEST_PATTERN, hint: '60' },
   TELEGRAM_SYNC_SINCE: { secret: false, service: 'telegram', label: 'Загружать данные Telegram начиная с даты (пусто: без ограничения)', pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'ГГГГ-ММ-ДД' },

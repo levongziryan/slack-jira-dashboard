@@ -1,5 +1,6 @@
 // Автообновление по расписанию: для каждого пользователя и каждого канала (Slack, Jira, Telegram)
-// своя частота из настроек AUTO_REFRESH_*, в минутах (пусто или 0: выключено).
+// своя частота из настроек AUTO_REFRESH_*: минуты, times (точное время) или пусто (выключено).
+// Рабочие дни, часы, точное время и часовой пояс общие для всех каналов: lib/schedule.ts.
 // Раз в 5 минут планировщик проверяет, каким каналам пора обновиться, и вызывает те же маршруты,
 // что и кнопки, фоновыми задачами. Время последнего запуска хранится в JiraCache (kind "autorefresh").
 import { prisma } from '@/lib/prisma';
@@ -7,6 +8,7 @@ import { getUserSettings } from '@/lib/settings';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { internalToken } from '@/lib/internal-auth';
 import { logError } from '@/lib/error-log';
+import { isDue, parseMode, parseSchedule } from '@/lib/schedule';
 
 type Channel = 'slack' | 'jira' | 'telegram';
 const KEY: Record<Channel, 'AUTO_REFRESH_SLACK' | 'AUTO_REFRESH_JIRA' | 'AUTO_REFRESH_TELEGRAM'> = {
@@ -57,13 +59,13 @@ export async function autoRefreshTick() {
     for (const u of users) {
       const s = (await getUserSettings(u.id)) as Record<string, string | undefined>;
       const last = (await readCache<Record<string, string>>(u.id, 'autorefresh'))?.data ?? {};
+      const schedule = parseSchedule(s);
       let changed = false;
       for (const ch of Object.keys(KEY) as Channel[]) {
-        const minutes = Number(s[KEY[ch]] ?? 0);
-        if (!minutes || !connected(ch, s)) continue;
-        const prev = Date.parse(last[ch] ?? '') || 0;
-        // небольшой запас, чтобы 30-минутный интервал не сдвигался на лишний тик
-        if (Date.now() - prev < minutes * 60_000 - 60_000) continue;
+        const mode = parseMode(s[KEY[ch]]);
+        if (mode === null || !connected(ch, s)) continue;
+        const prev = Date.parse(last[ch] ?? '');
+        if (!isDue(mode, Number.isNaN(prev) ? null : new Date(prev), new Date(), schedule)) continue;
         last[ch] = new Date().toISOString();
         changed = true;
         for (const c of CALLS[ch]) {
