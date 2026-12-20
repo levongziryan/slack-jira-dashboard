@@ -7,6 +7,7 @@ import { KpiTiles, type KpiKey } from '@/components/kpi-tiles';
 import { MentionsSection } from '@/components/mentions-section';
 import { SavedSection } from '@/components/saved-section';
 import { PromisesSection } from '@/components/promises-section';
+import { WaitingSection } from '@/components/waiting-section';
 import { TrashSection } from '@/components/trash-section';
 import { JiraSection } from '@/components/jira-section';
 import { WeeklyReportSection } from '@/components/weekly-report-section';
@@ -31,13 +32,14 @@ interface Props { userName: string }
 
 // Состояния раздела «Обещания»: в меню это один пункт, между ними переключатель внутри раздела.
 const PROMISE_STATES = [
-  { key: 'active', label: 'Активные' },
-  { key: 'suggested', label: 'Предложения' },
-  { key: 'completed', label: 'Выполненные' },
+  { key: 'active', label: 'Активные', short: 'Активные' },
+  { key: 'suggested', label: 'Предложения', short: 'Новые' },
+  { key: 'waiting', label: 'Жду', short: 'Жду' },
+  { key: 'completed', label: 'Выполненные', short: 'Готово' },
 ] as const;
 const isPromiseTab = (tab: string) => PROMISE_STATES.some((x) => x.key === tab);
 
-type Tab = 'mentions' | 'active' | 'suggested' | 'completed' | 'saved' | 'trash' | 'jira' | 'reports' | 'statuses';
+type Tab = 'mentions' | 'waiting' | 'active' | 'suggested' | 'completed' | 'saved' | 'trash' | 'jira' | 'reports' | 'statuses';
 
 export function DashboardClient({ userName }: Props) {
   const [ws, setWs] = useState<{ name: string; icon: string | null }>({ name: '', icon: null });
@@ -308,13 +310,13 @@ export function DashboardClient({ userName }: Props) {
             {PROMISE_STATES.map((x) => (
               <button
                 key={x.key}
-                onClick={() => { setTab(x.key); setOverdue(false); }}
+                onClick={() => { setTab(x.key); setOverdue(false); if (x.key === 'waiting') { setPriorityOnly(false); setOpenOnly(false); } }}
                 aria-pressed={tab === x.key}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-medium transition sm:px-4 sm:py-1.5 sm:text-sm ${
                   tab === x.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                {x.label}
+                <span className="sm:hidden">{x.short}</span><span className="hidden sm:inline">{x.label}</span>
                 {x.key === 'suggested' && suggestedCount > 0 && (
                   <span className="min-w-[1.25rem] rounded-full bg-primary px-1 text-center text-xs font-bold leading-5 text-primary-foreground">{suggestedCount}</span>
                 )}
@@ -450,6 +452,7 @@ export function DashboardClient({ userName }: Props) {
         {!priorityAll && tab === 'suggested' && (
           <PromisesSection key="ps" reloadToken={refreshKey} status="suggested" search={search} channel={channel} to={person} priorityOnly={priorityOnly} onStatusChange={refresh} />
         )}
+        {tab === 'waiting' && <WaitingSection key="pw" reloadToken={refreshKey} search={search} onChange={refresh} />}
         {!priorityAll && tab === 'completed' && (
           <PromisesSection key="pc" reloadToken={refreshKey} status="completed" search={search} channel={channel} to={person} priorityOnly={priorityOnly} onStatusChange={refresh} />
         )}
