@@ -7,6 +7,7 @@ import { getJiraConfig, getSheetsConfig, getSheetsMarket } from '@/lib/config';
 import { jiraBaseUrl, searchIssues } from '@/lib/jira';
 import { minskPeriod } from '@/lib/dashboard-title';
 import { patchCacheItem, readCache, setCacheItem } from '@/lib/jira-cache';
+import { runQueue } from '@/lib/queue';
 import { runMaybeAsJob, type JobContext } from '@/lib/jobs';
 import { buildStatus, listStatusIssues, statusDays, type StatusItem } from '@/lib/jira-status';
 import { generateOverview, readOverview } from '@/lib/jira-report';
@@ -99,29 +100,23 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
   const total = issues.length;
   const failed: { key: string; error: string }[] = [];
   let done = 0;
-  let stopped = false;
   await ctx.setProgress({ done, total, failed: 0, stage: 'statuses' });
 
   // Запись в кэш по очереди: параллельные чтение и запись одной записи теряли бы результаты.
   let saving: Promise<void> = Promise.resolve();
   const save = (item: StatusItem) => (saving = saving.then(() => mergeItem(userId, item)));
 
-  const queue = issues.map((i) => i.key);
-  const worker = async () => {
-    while (queue.length) {
-      if (await ctx.cancelled()) { stopped = true; return; }
-      const key = queue.shift()!;
-      try {
-        const prev = (await load(userId)).items[key];
-        const item = await buildStatus(userId, key, { sinceIso: prev?.generatedAt });
-        await save(item);
-      } catch (e: any) {
-        failed.push({ key, error: String(e?.message ?? e).slice(0, 300) });
-        await logError(userId, `jira/статусы: ${key}`, e);
-      }
-      done += 1;
-      await ctx.setProgress({ done, total, failed: failed.length, stage: 'statuses' });
+  const buildOne = async (key: string) => {
+    try {
+      const prev = (await load(userId)).items[key];
+      const item = await buildStatus(userId, key, { sinceIso: prev?.generatedAt });
+      await save(item);
+    } catch (e: any) {
+      failed.push({ key, error: String(e?.message ?? e).slice(0, 300) });
+      await logError(userId, `jira/статусы: ${key}`, e);
     }
+    done += 1;
+    await ctx.setProgress({ done, total, failed: failed.length, stage: 'statuses' });
   };
   // Обзор и статусы независимы: сбой обзора не отменяет статусы.
   let overviewError = '';
@@ -129,7 +124,7 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
     overviewError = String(e?.message ?? e).slice(0, 300);
     await logError(userId, 'jira/обзор за период', e);
   });
-  await Promise.all([overview, worker(), worker()]);
+  const [stopped] = await Promise.all([runQueue(issues.map((i) => i.key), 2, () => ctx.cancelled(), buildOne), overview]);
   await saving;
 
   let sheet: any = null;
