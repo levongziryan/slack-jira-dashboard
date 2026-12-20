@@ -6,10 +6,11 @@ import { displayChannel } from '@/lib/channel-label';
 
 import { useState, useEffect, useRef } from 'react';
 import { SlackMarkdown } from '@/components/slack-markdown';
-import { ExternalLink, Star, Check, RotateCcw, Loader2, AlertTriangle, Clock, Pencil, X, Sparkles, Trash2, BellOff } from 'lucide-react';
+import { ExternalLink, Star, Check, RotateCcw, Loader2, AlertTriangle, Clock, Pencil, X, Sparkles, Trash2, BellOff, CalendarClock } from 'lucide-react';
 import { EditPromiseModal } from '@/components/edit-promise-modal';
 import { SafeDate } from '@/components/safe-format';
 import { toast } from 'sonner';
+import { SwipeCard } from '@/components/swipe-card';
 import { isIncoming, promiseSource, SOURCE_CLASS, SOURCE_LABEL } from '@/lib/promise-source';
 
 interface PromiseRow {
@@ -45,6 +46,9 @@ function endOfWeek(): string {
 
 const shortDate = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
 
+// Что изменить в записи: одно и то же для карточки, массового действия и отмены.
+type Patch = { status?: string; rejectReason?: string; deadline?: string; deleted?: boolean };
+
 const suggestBtn = 'flex items-center gap-1 rounded-lg border border-input bg-background px-2.5 py-2 text-xs transition hover:bg-muted sm:py-1.5';
 
 interface Props {
@@ -66,7 +70,12 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   const [editing, setEditing] = useState<PromiseRow | null>(null);
   const [source, setSource] = useState('');
   const [muting, setMuting] = useState<string | null>(null); // карточка с раскрытым выбором "Не предлагать"
-  const [picking, setPicking] = useState<string | null>(null); // карточка с раскрытым выбором срока при принятии
+  const [picking, setPicking] = useState<string | null>(null); // карточка с раскрытым выбором срока
+  const [rejecting, setRejecting] = useState<string | null>(null); // карточка с выбором причины после свайпа
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkPicking, setBulkPicking] = useState(false);
+  const [busy, setBusy] = useState(false); // идёт массовое действие
+  const inflight = useRef<Set<string>>(new Set()); // скрыты сразу, запрос ещё идёт: перезагрузка списка их не возвращает
   const seq = useRef(0);
   const pg = useServerPagination(`${status}|${search}|${channel}|${to}|${priorityOnly}|${overdueOnly}|${source}`);
 
@@ -86,7 +95,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
       .then((r) => r.json())
       .then((d: any) => {
         if (mySeq !== seq.current) return;
-        setPromises(Array.isArray(d?.items) ? d.items : []);
+        setPromises(Array.isArray(d?.items) ? d.items.filter((x: any) => !inflight.current.has(x.id)) : []);
         pg.setTotal(Number(d?.total) || 0);
       })
       .catch(() => setPromises([]))
@@ -97,23 +106,72 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   // (reloadToken) reload silently in-place so the scroll position is preserved.
   useEffect(() => { load(promises.length === 0); }, [status, search, channel, to, priorityOnly, overdueOnly, source, reloadToken, pg.skip, pg.take]);
 
-  const toggleStatus = async (id: string, newStatus: string, rejectReason?: 'not_promise' | 'not_relevant', deadline?: string) => {
-    setPicking(null);
-    // Optimistic: remove item immediately so there's no scroll jump
-    setPromises((prev) => prev.filter((p) => p.id !== id));
-    const res = await fetch(`/api/promises/${id}`, {
-      method: 'PATCH',
+  // Отмечать можно только то, что видно: смена фильтра или состояния снимает отметки.
+  useEffect(() => { setSelected(new Set()); setBulkPicking(false); }, [status, search, channel, to, priorityOnly, overdueOnly, source]);
+  const chosen = promises.filter((p) => selected.has(p.id));
+  const toggleSelected = (id: string) =>
+    setSelected((prev) => { const next = new Set(prev); if (!next.delete(id)) next.add(id); return next; });
+
+  const sendBulk = async (items: ({ id: string } & Patch)[]) => {
+    const res = await fetch('/api/promises/bulk', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(deadline ? { status: newStatus, rejectReason, deadline } : { status: newStatus, rejectReason }),
+      body: JSON.stringify({ items }),
     });
     const d = await res.json().catch(() => ({}));
-    const msg: Record<string, string> = {
-      completed: d?.slackSynced ? 'Обещание закрыто (✅ в Slack)' : 'Обещание закрыто',
+    if (!res.ok) throw new Error(d?.error ?? 'Не удалось сохранить');
+    return d as { done: string[]; failed: string[]; slackFailed: number };
+  };
+
+  // Меняет записи и предлагает отмену: прежние статус и срок возвращаются тем же запросом.
+  const change = async (rows: PromiseRow[], patchOf: (p: PromiseRow) => Patch, message: string, bulk = false) => {
+    if (rows.length === 0 || (bulk && busy)) return;
+    setPicking(null); setRejecting(null); setBulkPicking(false);
+    if (bulk) setBusy(true);
+    const ids = new Set(rows.map((p) => p.id));
+    const leaves = rows.some((p) => { const c = patchOf(p); return c.deleted || (c.status && c.status !== status); });
+    if (leaves) { // сразу, чтобы список не прыгал
+      ids.forEach((id) => inflight.current.add(id));
+      setPromises((prev) => prev.filter((p) => !ids.has(p.id)));
+    }
+    try {
+      const d = await sendBulk(rows.map((p) => ({ id: p.id, ...patchOf(p) })));
+      const back = rows.filter((p) => d.done.includes(p.id)).map((p) => ({ id: p.id, status, deleted: false, ...(patchOf(p).deadline === undefined ? {} : { deadline: p.deadline }) }));
+      const undo = async () => {
+        try {
+          const u = await sendBulk(back);
+          if (u.failed.length) toast.error(`Не удалось вернуть: ${u.failed.length}`);
+          else toast.success('Отменено');
+        } catch (e: any) { toast.error(e?.message ?? 'Ошибка сети'); }
+        onStatusChange?.();
+      };
+      const note = d.slackFailed ? ` В Slack ✅ не обновлён: ${d.slackFailed}.` : '';
+      if (d.failed.length) toast.error(`Не удалось изменить: ${d.failed.length}. Остальные сохранены.`);
+      if (back.length) toast.success(message + note, { duration: 8000, action: { label: 'Отменить', onClick: undo } });
+      if (bulk) setSelected(new Set());
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Ошибка сети');
+    } finally {
+      ids.forEach((id) => inflight.current.delete(id));
+      if (bulk) setBusy(false);
+      load();
+      onStatusChange?.();
+    }
+  };
+
+  const toggleStatus = (id: string, newStatus: string, rejectReason?: 'not_promise' | 'not_relevant', deadline?: string) => {
+    const message: Record<string, string> = {
+      completed: 'Обещание закрыто',
       active: status === 'suggested' ? 'Добавлено в активные' : 'Обещание открыто',
       rejected: rejectReason === 'not_promise' ? 'Отклонено: не обещание' : 'Отклонено: не актуально',
     };
-    toast.success(msg[newStatus] ?? 'Обновлено');
-    onStatusChange?.();
+    change(promises.filter((p) => p.id === id), () => ({ status: newStatus, rejectReason, ...(deadline ? { deadline } : {}) }), message[newStatus] ?? 'Обновлено');
+  };
+
+  // Срок: у предложения вместе с принятием, у активного обещания это перенос.
+  const pickDeadline = (p: PromiseRow, deadline: string) => {
+    if (status === 'suggested') toggleStatus(p.id, 'active', undefined, deadline || undefined);
+    else change([p], () => ({ deadline }), deadline ? `Срок перенесён на ${shortDate(deadline)}` : 'Срок убран');
   };
 
   // Правило "не предлагать": отклоняет это и остальные ждущие предложения из канала или от человека.
@@ -135,23 +193,29 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
     }
   };
 
-  const removePromise = async (id: string) => {
-    // Optimistic: remove immediately (soft delete). Restore later from «Корзина». Never touches Slack.
-    setPromises((prev) => prev.filter((p) => p.id !== id));
-    try {
-      await fetch(`/api/promises/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deleted: true }),
-      });
-      toast.success('Удалено. Вернуть можно во вкладке «Корзина».');
-      onStatusChange?.();
-    } catch {
-      toast.error('Не удалось удалить');
-    }
-  };
+  const removePromise = (id: string) =>
+    change(promises.filter((p) => p.id === id), () => ({ deleted: true }), 'Удалено. Вернуть можно и во вкладке «Корзина».');
 
   const isSuggested = status === 'suggested';
+  const selectable = isSuggested || status === 'active';
+
+  // Кнопки выбора срока: одни и те же в карточке и в массовом принятии.
+  const deadlineButtons = (pick: (deadline: string) => void) => (
+    <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+      <span className="text-xs text-muted-foreground">Срок:</span>
+      <button onClick={() => pick(localDate(0))} className={suggestBtn}>Сегодня</button>
+      <button onClick={() => pick(localDate(1))} className={suggestBtn}>Завтра</button>
+      <button onClick={() => pick(endOfWeek())} className={suggestBtn}>Конец недели ({shortDate(endOfWeek())})</button>
+      <input
+        type="date"
+        min={localDate(0)}
+        onChange={(e) => { if (e.target.value) pick(e.target.value); }}
+        className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
+        aria-label="Своя дата"
+      />
+      <button onClick={() => pick('')} className={suggestBtn}>Без срока</button>
+    </div>
+  );
 
   const getDeadlineBadge = (deadline: string) => {
     if (!deadline) return null;
@@ -183,10 +247,30 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   return (
     <div className="space-y-2">
       {sourceChips}
+      {selectable && !heading && (
+        <label className="flex w-fit items-center gap-2 px-1 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={chosen.length === promises.length}
+            onChange={() => setSelected(chosen.length === promises.length ? new Set() : new Set(promises.map((p) => p.id)))}
+            className="h-5 w-5 rounded-sm border-input sm:h-4 sm:w-4"
+          />
+          Выбрать все показанные ({promises.length})
+        </label>
+      )}
       {heading && <h2 className="px-1 pt-2 text-sm font-semibold text-muted-foreground">{heading} · {pg.total}</h2>}
       {promises.map((p) => (
-        <div
+        <SwipeCard
           key={p.id}
+          disabled={!selectable || busy}
+          right={isSuggested
+            ? { label: 'Принять', className: 'bg-green-600', run: () => (p.deadline ? toggleStatus(p.id, 'active') : setPicking(p.id)) }
+            : { label: 'Выполнено', className: 'bg-green-600', run: () => toggleStatus(p.id, 'completed') }}
+          left={isSuggested
+            ? { label: 'Отклонить', className: 'bg-red-600', run: () => setRejecting(p.id) }
+            : { label: 'Отложить', className: 'bg-amber-600', run: () => setPicking(p.id) }}
+        >
+        <div
           className={`p-3 rounded-lg border transition hover:shadow-sm ${
             isSuggested
               ? 'border-dashed border-primary/40 bg-primary/5'
@@ -198,6 +282,9 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1 flex-wrap">
+                {selectable && !heading && (
+                  <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggleSelected(p.id)} aria-label={`Выбрать: ${p.action}`} className="h-5 w-5 rounded-sm border-input sm:h-4 sm:w-4" />
+                )}
                 {isSuggested && (
                   <span className="flex items-center gap-0.5 text-xs font-semibold text-primary"><Sparkles className="h-3 w-3" />Предложение</span>
                 )}
@@ -254,6 +341,16 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               )}
               {status === 'active' && (
                 <button
+                  onClick={() => setPicking(picking === p.id ? null : p.id)}
+                  aria-expanded={picking === p.id}
+                  className="p-2.5 sm:p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition"
+                  title="Перенести срок"
+                >
+                  <CalendarClock className="h-4 w-4" />
+                </button>
+              )}
+              {status === 'active' && (
+                <button
                   onClick={() => removePromise(p.id)}
                   className="p-2.5 sm:p-1.5 rounded-lg transition hover:bg-red-100 text-muted-foreground hover:text-red-600 dark:hover:bg-red-900/30"
                   title="Удалить (операционка) — можно вернуть из Корзины"
@@ -272,7 +369,15 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               </a>
             </div>
           </div>
-          {isSuggested && (
+          {isSuggested && rejecting === p.id && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">Почему отклонить:</span>
+              <button onClick={() => toggleStatus(p.id, 'rejected', 'not_promise')} className={`${suggestBtn} text-red-600`}>Не обещание</button>
+              <button onClick={() => toggleStatus(p.id, 'rejected', 'not_relevant')} className={suggestBtn}>Не актуально</button>
+              <button onClick={() => setRejecting(null)} className={suggestBtn}>Отмена</button>
+            </div>
+          )}
+          {isSuggested && rejecting !== p.id && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               <button
                 onClick={() => (p.deadline ? toggleStatus(p.id, 'active') : setPicking(picking === p.id ? null : p.id))}
@@ -298,22 +403,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               <button onClick={() => setMuting(muting === p.id ? null : p.id)} aria-expanded={muting === p.id} className={suggestBtn}>
                 <BellOff className="h-3.5 w-3.5" />Не предлагать...
               </button>
-              {picking === p.id && (
-                <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-xs text-muted-foreground">Срок:</span>
-                  <button onClick={() => toggleStatus(p.id, 'active', undefined, localDate(0))} className={suggestBtn}>Сегодня</button>
-                  <button onClick={() => toggleStatus(p.id, 'active', undefined, localDate(1))} className={suggestBtn}>Завтра</button>
-                  <button onClick={() => toggleStatus(p.id, 'active', undefined, endOfWeek())} className={suggestBtn}>Конец недели ({shortDate(endOfWeek())})</button>
-                  <input
-                    type="date"
-                    min={localDate(0)}
-                    onChange={(e) => { if (e.target.value) toggleStatus(p.id, 'active', undefined, e.target.value); }}
-                    className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
-                    aria-label="Своя дата"
-                  />
-                  <button onClick={() => toggleStatus(p.id, 'active')} className={suggestBtn}>Без срока</button>
-                </div>
-              )}
+              {picking === p.id && deadlineButtons((d) => pickDeadline(p, d))}
               {muting === p.id && (
                 <div className="flex w-full flex-wrap gap-1.5 pt-1">
                   {p.channelId && (
@@ -328,8 +418,31 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               )}
             </div>
           )}
+          {status === 'active' && picking === p.id && <div className="mt-2">{deadlineButtons((d) => pickDeadline(p, d))}</div>}
         </div>
+        </SwipeCard>
       ))}
+      {chosen.length > 0 && (
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-popover p-3 shadow-lg sm:bottom-4">
+          <span className="mr-1 text-sm font-medium">Выбрано: {chosen.length}</span>
+          {isSuggested ? (<>
+            <button disabled={busy} onClick={() => setBulkPicking(!bulkPicking)} aria-expanded={bulkPicking} className={`${suggestBtn} text-green-600`}><Check className="h-3.5 w-3.5" />Принять...</button>
+            <button disabled={busy} onClick={() => change(chosen, () => ({ status: 'completed' }), `Закрыто: ${chosen.length}`, true)} className={suggestBtn}>Уже сделано</button>
+            <button disabled={busy} onClick={() => change(chosen, () => ({ status: 'rejected', rejectReason: 'not_promise' }), `Отклонено, не обещание: ${chosen.length}`, true)} className={`${suggestBtn} text-red-600`}>Не обещание</button>
+            <button disabled={busy} onClick={() => change(chosen, () => ({ status: 'rejected', rejectReason: 'not_relevant' }), `Отклонено, не актуально: ${chosen.length}`, true)} className={suggestBtn}>Не актуально</button>
+          </>) : (<>
+            <button disabled={busy} onClick={() => change(chosen, () => ({ status: 'completed' }), `Закрыто: ${chosen.length}`, true)} className={`${suggestBtn} text-green-600`}><Check className="h-3.5 w-3.5" />Завершить</button>
+            <button disabled={busy} onClick={() => setBulkPicking(!bulkPicking)} aria-expanded={bulkPicking} className={suggestBtn}><CalendarClock className="h-3.5 w-3.5" />Перенести...</button>
+            <button disabled={busy} onClick={() => change(chosen, () => ({ deleted: true }), `В корзине: ${chosen.length}`, true)} className={`${suggestBtn} text-red-600`}>Удалить</button>
+          </>)}
+          <button onClick={() => setSelected(new Set())} className={suggestBtn}>Снять выбор</button>
+          {bulkPicking && deadlineButtons((d) => (isSuggested
+            // свой срок из сообщения важнее общего
+            ? change(chosen, (p) => ({ status: 'active', ...(p.deadline || !d ? {} : { deadline: d }) }), `Добавлено в активные: ${chosen.length}`, true)
+            : change(chosen, () => ({ deadline: d }), d ? `Срок перенесён на ${shortDate(d)}: ${chosen.length}` : `Срок убран: ${chosen.length}`, true)))}
+          {bulkPicking && isSuggested && chosen.some((p) => p.deadline) && <p className="w-full text-xs text-muted-foreground">У кого срок уже указан, он останется прежним.</p>}
+        </div>
+      )}
       <Pagination {...pg.props} />
 
       {editing && (
