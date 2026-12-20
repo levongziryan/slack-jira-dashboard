@@ -16,6 +16,13 @@ LOG=/var/log/dashboard-backup.log
   else
     echo "ОШИБКА: дамп не сделан"; rm -f "$FILE"
   fi
+  # Раз в месяц бэкап восстанавливается на временной базе (около 20 секунд). Неудача видна в журнале ошибок дашборда.
+  if [ "$(date +%d)" = 01 ] && ! bash deploy/restore-check.sh "$FILE"; then
+    docker compose -f docker-compose.prod.yml exec -T db psql -q -U dashboard -d dashboard <<'SQL' || true
+INSERT INTO "ErrorLog" ("id", "userId", "source", "message")
+SELECT gen_random_uuid()::text, "id", 'сервер: проверка бэкапа', 'Ежемесячная проверка восстановления не прошла. Подробности в /var/log/dashboard-backup.log' FROM "User" ORDER BY "createdAt" LIMIT 1;
+SQL
+  fi
   ls -1t backups/daily_*.dump 2>/dev/null | tail -n +8 | xargs -r rm -f
 } >> "$LOG" 2>&1
 tail -n 500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
