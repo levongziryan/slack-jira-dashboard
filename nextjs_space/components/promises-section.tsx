@@ -6,7 +6,8 @@ import { displayChannel } from '@/lib/channel-label';
 
 import { useState, useEffect, useRef } from 'react';
 import { SlackMarkdown } from '@/components/slack-markdown';
-import { ExternalLink, Star, Check, RotateCcw, Loader2, AlertTriangle, Clock, Pencil, X, Sparkles, Trash2, BellOff, CalendarClock } from 'lucide-react';
+import { ExternalLink, Star, Check, RotateCcw, Loader2, AlertTriangle, Clock, Pencil, X, Sparkles, Trash2, BellOff, CalendarClock, Bug } from 'lucide-react';
+import { JiraIssueModal } from '@/components/jira-issue-modal';
 import { EditPromiseModal } from '@/components/edit-promise-modal';
 import { SafeDate } from '@/components/safe-format';
 import { toast } from 'sonner';
@@ -29,7 +30,10 @@ interface PromiseRow {
   permalink: string;
   priority: boolean;
   note: string;
+  jiraKey?: string;
 }
+
+type Issue = { key: string; summary: string; status: string; done: boolean; url: string };
 
 // Дата YYYY-MM-DD по местному времени браузера, со сдвигом в днях.
 function localDate(addDays = 0): string {
@@ -76,6 +80,8 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   const [bulkPicking, setBulkPicking] = useState(false);
   const [busy, setBusy] = useState(false); // идёт массовое действие
   const inflight = useRef<Set<string>>(new Set()); // скрыты сразу, запрос ещё идёт: перезагрузка списка их не возвращает
+  const [jira, setJira] = useState<{ available: boolean; links: Record<string, Issue> }>({ available: false, links: {} });
+  const [creating, setCreating] = useState<PromiseRow | null>(null); // обещание, из которого создаётся задача
   const seq = useRef(0);
   const pg = useServerPagination(`${status}|${search}|${channel}|${to}|${priorityOnly}|${overdueOnly}|${source}`);
 
@@ -105,6 +111,18 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   // Spinner only on the very first load; filter changes and background refreshes
   // (reloadToken) reload silently in-place so the scroll position is preserved.
   useEffect(() => { load(promises.length === 0); }, [status, search, channel, to, priorityOnly, overdueOnly, source, reloadToken, pg.skip, pg.take]);
+
+  // Задачи Jira показанных обещаний. Приходят после списка: медленная или недоступная Jira его не держит.
+  const shownIds = promises.map((p) => `${p.id}:${p.jiraKey ?? ''}`).join(',');
+  useEffect(() => {
+    if (!promises.length) return;
+    let alive = true;
+    fetch(`/api/jira/links?ids=${encodeURIComponent(promises.map((p) => p.id).join(','))}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && d?.links) setJira(d); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [shownIds, reloadToken]);
 
   // Отмечать можно только то, что видно: смена фильтра или состояния снимает отметки.
   useEffect(() => { setSelected(new Set()); setBulkPicking(false); }, [status, search, channel, to, priorityOnly, overdueOnly, source]);
@@ -293,6 +311,12 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
                 {isIncoming(p.id) && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
                 {p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">→ {p.toWhom}</span>}
                 {p?.channel?.trim() && p.channel.trim() !== p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">{displayChannel(p.channel)}</span>}
+                {jira.links[p.id] && (
+                  <a href={jira.links[p.id].url} target="_blank" rel="noopener noreferrer" title={jira.links[p.id].summary}
+                    className={`rounded px-1.5 text-xs font-medium hover:underline ${jira.links[p.id].done ? 'bg-green-500/15 text-green-700 dark:text-green-400' : 'bg-blue-500/15 text-blue-700 dark:text-blue-400'}`}>
+                    {p.id.startsWith('J') ? '' : `${p.jiraKey || jira.links[p.id].key} · `}{jira.links[p.id].status}
+                  </a>
+                )}
                 {p.priority && (
                   <span className="priority-badge flex items-center gap-0.5">
                     <Star className="h-2.5 w-2.5" />Приоритет
@@ -347,6 +371,15 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
                   title="Перенести срок"
                 >
                   <CalendarClock className="h-4 w-4" />
+                </button>
+              )}
+              {status === 'active' && jira.available && !jira.links[p.id] && !p.jiraKey && !isIncoming(p.id) && (
+                <button
+                  onClick={() => setCreating(p)}
+                  className="p-2.5 sm:p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition"
+                  title="Создать задачу Jira"
+                >
+                  <Bug className="h-4 w-4" />
                 </button>
               )}
               {status === 'active' && (
@@ -418,6 +451,12 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
               )}
             </div>
           )}
+          {status === 'active' && jira.links[p.id]?.done && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-green-500/10 px-3 py-2 text-xs text-foreground">
+              <span>Задача {jira.links[p.id].key} закрыта в Jira.</span>
+              <button onClick={() => toggleStatus(p.id, 'completed')} className={`${suggestBtn} text-green-600`}><Check className="h-3.5 w-3.5" />Закрыть обещание</button>
+            </div>
+          )}
           {status === 'active' && picking === p.id && <div className="mt-2">{deadlineButtons((d) => pickDeadline(p, d))}</div>}
         </div>
         </SwipeCard>
@@ -445,6 +484,13 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
       )}
       <Pagination {...pg.props} />
 
+      {creating && (
+        <JiraIssueModal
+          promise={creating}
+          onClose={() => setCreating(null)}
+          onCreated={() => { setCreating(null); load(); }}
+        />
+      )}
       {editing && (
         <EditPromiseModal
           promise={editing}

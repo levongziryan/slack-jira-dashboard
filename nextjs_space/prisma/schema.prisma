@@ -173,6 +173,7 @@ model Promise {
   rejectReason String @default("") // "not_promise" | "not_relevant" | "rule", пусто: не указана
   deleted    Boolean  @default(false)
   deletedAt  DateTime?
+  jiraKey      String @default("") // задача Jira: создана из обещания или указана вручную; пусто: ключ ищется в тексте
   completedAt DateTime? // ставит триггер в базе (миграция 0_init), из кода не задаётся
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt

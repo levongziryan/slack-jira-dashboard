@@ -6,13 +6,14 @@ import { promiseSource } from '@/lib/promise-source';
 
 const STATUSES = ['suggested', 'active', 'completed', 'rejected'];
 const REASONS = ['', 'not_promise', 'not_relevant'];
-const TEXT_FIELDS = ['action', 'toWhom', 'condition', 'deadline', 'permalink', 'note'] as const;
+const TEXT_FIELDS = ['action', 'toWhom', 'condition', 'deadline', 'permalink', 'note', 'jiraKey'] as const;
 
 // Ошибка в данных запроса или null.
 export function patchError(body: any): string | null {
   if (body?.status !== undefined && !STATUSES.includes(body.status)) return 'Неверный статус';
   if (body?.rejectReason !== undefined && !REASONS.includes(body.rejectReason)) return 'Неверная причина отклонения';
   if (body?.deadline && !/^\d{4}-\d{2}-\d{2}$/.test(String(body.deadline))) return 'Неверный срок';
+  if (body?.jiraKey && !/^[A-Z][A-Z0-9_]{1,19}-\d{1,9}$/.test(String(body.jiraKey))) return 'Неверный ключ задачи Jira, нужен вид ABC-123';
   return null;
 }
 
