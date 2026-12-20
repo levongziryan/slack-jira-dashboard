@@ -133,7 +133,7 @@ export function TrashSection({ search, reloadToken, onChange }: Props) {
               <button
                 onClick={() => restorePromise(p.id)}
                 className="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-input bg-background hover:bg-muted text-foreground transition"
-                title="Вернуть в «Активные обещания»"
+                title="Вернуть в активные обещания"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Вернуть
