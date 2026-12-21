@@ -10,7 +10,7 @@ import { patchCacheItem, readCache, setCacheItem } from '@/lib/jira-cache';
 import { runQueue } from '@/lib/queue';
 import { runMaybeAsJob, type JobContext } from '@/lib/jobs';
 import { buildStatus, listStatusIssues, statusDays, type StatusItem } from '@/lib/jira-status';
-import { generateOverview, readOverview } from '@/lib/jira-report';
+import { mergeOverviewItem, readOverview, saveOverview, type OverviewIssue } from '@/lib/jira-report';
 import { logError } from '@/lib/error-log';
 
 const KIND = 'statuses';
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
   const key = String(body?.key ?? '').trim();
   if (!KEY_RE.test(key)) return NextResponse.json({ error: 'Некорректный ключ задачи' }, { status: 400 });
   if (body.action === 'edit') return saveEdit(userId, key, body);
-  return runMaybeAsJob(req, userId, `jira-status:${key}`, () => generateStatus(userId, key));
+  return runMaybeAsJob(req, userId, `jira-status:${key}`, () => generateStatus(userId, key, days));
 }
 
 // Правка текста статуса: хранится рядом с текстом модели и уходит в отчёт вместо него.
@@ -74,20 +74,21 @@ async function saveEdit(userId: string, key: string, body: any): Promise<Respons
   }
 }
 
-async function generateStatus(userId: string, key: string): Promise<Response> {
+async function generateStatus(userId: string, key: string, days: number): Promise<Response> {
   try {
     // generate: нижняя граница "новых" артефактов - дата прошлого статуса, иначе 14 дней
     const prev = (await load(userId)).items[key];
-    const item = await buildStatus(userId, key, { sinceIso: prev?.generatedAt });
+    const { item, overview } = await buildStatus(userId, key, { sinceIso: prev?.generatedAt, days });
     await mergeItem(userId, item);
-    return NextResponse.json({ item });
+    await mergeOverviewItem(userId, days, overview);
+    return NextResponse.json({ item, overview });
   } catch (e: any) {
     await logError(userId, `jira/статусы: ${key}`, e);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
 
-// Обзор за период и статусы по всем задачам вкладки на сервере, статусы по две задачи параллельно;
+// Статусы и обзор за период по всем задачам вкладки на сервере, одним вызовом модели на задачу, по две задачи параллельно;
 // при report после них отчёт в таблицу. Работа идёт фоновой задачей: можно закрыть вкладку, прогресс виден при возврате.
 async function generateAll(userId: string, days: number, report: boolean, ctx: JobContext): Promise<Response> {
   let issues: { key: string }[];
@@ -106,10 +107,12 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
   let saving: Promise<void> = Promise.resolve();
   const save = (item: StatusItem) => (saving = saving.then(() => mergeItem(userId, item)));
 
+  const overviews: OverviewIssue[] = [];
   const buildOne = async (key: string) => {
     try {
       const prev = (await load(userId)).items[key];
-      const item = await buildStatus(userId, key, { sinceIso: prev?.generatedAt });
+      const { item, overview } = await buildStatus(userId, key, { sinceIso: prev?.generatedAt, days });
+      overviews.push(overview);
       await save(item);
     } catch (e: any) {
       failed.push({ key, error: String(e?.message ?? e).slice(0, 300) });
@@ -118,14 +121,14 @@ async function generateAll(userId: string, days: number, report: boolean, ctx: J
     done += 1;
     await ctx.setProgress({ done, total, failed: failed.length, stage: 'statuses' });
   };
-  // Обзор и статусы независимы: сбой обзора не отменяет статусы.
-  let overviewError = '';
-  const overview = generateOverview(userId, days).catch(async (e: any) => {
-    overviewError = String(e?.message ?? e).slice(0, 300);
-    await logError(userId, 'jira/обзор за период', e);
-  });
-  const [stopped] = await Promise.all([runQueue(issues.map((i) => i.key), 2, () => ctx.cancelled(), buildOne), overview]);
+  const stopped = await runQueue(issues.map((i) => i.key), 2, () => ctx.cancelled(), buildOne);
   await saving;
+  // Обзор заменяется, только если что-то сгенерировано: иначе прежний обзор лучше пустого.
+  let overviewError = '';
+  if (overviews.length) {
+    try { await saveOverview(userId, days, overviews); }
+    catch (e: any) { overviewError = String(e?.message ?? e).slice(0, 300); await logError(userId, 'jira/обзор за период', e); }
+  }
 
   let sheet: any = null;
   if (report && !stopped) {
