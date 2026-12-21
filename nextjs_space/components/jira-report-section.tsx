@@ -102,14 +102,17 @@ export function JiraReportSection({ search }: { search: string }) {
     setBusyKey(key, true);
     setErrs((e) => { const n = { ...e }; delete n[key]; return n; });
     try {
-      const r = await runJob(`jira-status:${key}`, '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', key }) });
+      const r = await runJob(`jira-status:${key}`, '/api/jira/statuses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', key, days }) });
       const d = r.data ?? {};
       if (!r.ok) throw new Error(d.error || 'Ошибка');
       setItems((m) => ({ ...m, [key]: d.item }));
+      // обзор задачи пришёл тем же вызовом модели; в обзор другого периода он не попадает
+      if (d.overview) setOverview((o) => (!o ? { days, generatedAt: new Date().toISOString(), fallback: false, items: { [key]: d.overview } }
+        : o.days === days && !o.fallback ? { ...o, items: { ...o.items, [key]: d.overview } } : o));
       setEdits((e) => { const n = { ...e }; delete n[key]; return n; });
     } catch (e: any) { setErrs((m) => ({ ...m, [key]: e.message })); }
     setBusyKey(key, false);
-  }, []);
+  }, [days]);
 
   // Несохранённые правки (edits) пишутся на сервер после паузы в наборе, при уходе из поля и перед отчётом.
   // Запросы идут по очереди, чтобы старый текст не записался поверх нового.
