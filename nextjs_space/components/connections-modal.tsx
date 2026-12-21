@@ -25,7 +25,7 @@ const parseKeys = (v: string) => [...new Set(v.split(',').map((x) => x.trim().to
 type Item = {
   key: string;
   label: string;
-  service: 'profile' | 'schedule' | 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram';
+  service: 'profile' | 'schedule' | 'slack' | 'llm' | 'jira' | 'sheets' | 'telegram' | 'digest';
   secret: boolean;
   hint: string;
   set: boolean;
@@ -40,6 +40,7 @@ const SERVICES: { id: Item['service']; title: string; help: string }[] = [
   { id: 'llm', title: 'Anthropic (анализ обязательств и отчёты)', help: 'API-ключ из console.anthropic.com. Без него не работают предложения обещаний и недельный отчёт.' },
   { id: 'jira', title: 'Jira', help: 'Адрес сервера и персональный токен доступа (Personal Access Token). Ключи проектов - это код перед номером задачи (в ABC-123 это ABC). Для каждой вкладки свой список, ключи через запятую. Пустой список: все проекты.' },
   { id: 'telegram', title: 'Telegram (обещания из чатов)', help: 'Вход под вашим аккаунтом: дашборд читает только выбранные чаты, участники этого не видят. api_id и api_hash выдаются на my.telegram.org (раздел API development tools). Сохраните их, войдите по номеру и коду из Telegram, затем загрузите и выберите чаты. Сообщения читаются начиная с даты начала загрузки Telegram, без даты - за последние 14 дней.' },
+  { id: 'digest', title: 'Утренний дайджест', help: 'Раз в день сообщение в ваше «Избранное» в Telegram: ваши просроченные обещания и со сроком сегодня, просроченные обещания вам и новые предложения. Отправляется от вашего аккаунта, нужен вход в Telegram выше. Дни и часовой пояс берутся из «Расписания», если просроченного и новых нет, сообщение не приходит.' },
   { id: 'sheets', title: 'Google Таблица (отчёт)', help: 'Адрес веб-приложения Apps Script и секрет из скрипта в таблице. Нужны для кнопки "В таблицу" во вкладке "Отчёт Jira".' },
 ];
 
@@ -368,7 +369,7 @@ export function ConnectionsModal({ onClose, onSaved }: { onClose: () => void; on
                     <button type="button" onClick={() => test(svc.id)} disabled={testing !== null || dirty}
                       title={dirty ? 'Сначала сохраните изменения' : undefined}
                       className="px-3 py-1.5 text-xs rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 transition">
-                      {testing === svc.id ? 'Проверяю...' : 'Проверить'}
+                      {svc.id === 'digest' ? (testing === svc.id ? 'Отправляю...' : 'Отправить сейчас') : testing === svc.id ? 'Проверяю...' : 'Проверить'}
                     </button>
                     {res && (
                       <span className={`flex items-center gap-1 text-xs ${res.ok ? 'text-success' : 'text-destructive'}`}>
