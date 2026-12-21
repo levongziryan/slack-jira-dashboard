@@ -3,12 +3,15 @@
 // Рабочие дни, часы, точное время и часовой пояс общие для всех каналов: lib/schedule.ts.
 // Раз в 5 минут планировщик проверяет, каким каналам пора обновиться, и вызывает те же маршруты,
 // что и кнопки, фоновыми задачами. Время последнего запуска хранится в JiraCache (kind "autorefresh").
+// Тот же планировщик отправляет утренний дайджест (DIGEST_TIME, lib/digest.ts), время прошлого хранится там же под ключом digest.
 import { prisma } from '@/lib/prisma';
 import { getUserSettings } from '@/lib/settings';
 import { readCache, writeCache } from '@/lib/jira-cache';
 import { internalToken } from '@/lib/internal-auth';
 import { logError } from '@/lib/error-log';
 import { isDue, parseMode, parseSchedule } from '@/lib/schedule';
+import { digestDue, digestTime } from '@/lib/digest';
+import { sendDigest } from '@/lib/digest-send';
 
 type Channel = 'slack' | 'jira' | 'telegram';
 const KEY: Record<Channel, 'AUTO_REFRESH_SLACK' | 'AUTO_REFRESH_JIRA' | 'AUTO_REFRESH_TELEGRAM'> = {
@@ -71,6 +74,20 @@ export async function autoRefreshTick() {
         for (const c of CALLS[ch]) {
           try { await call(u.id, c.path, c.body); }
           catch (e) { await logError(u.id, `автообновление: ${ch}`, e); }
+        }
+      }
+      const dTime = digestTime(s.DIGEST_TIME);
+      if (dTime !== null && s.TELEGRAM_SESSION) {
+        const prev = Date.parse(last.digest ?? '');
+        if (Number.isNaN(prev)) {
+          // дайджест только что включён: первый уйдёт в ближайшее время отправки, а не сразу после сохранения
+          last.digest = new Date().toISOString();
+          changed = true;
+        } else if (digestDue(dTime, new Date(prev), new Date(), schedule)) {
+          last.digest = new Date().toISOString();
+          changed = true;
+          try { await sendDigest(u.id, { since: new Date(prev) }); }
+          catch (e) { await logError(u.id, 'утренний дайджест', e); }
         }
       }
       if (changed) await writeCache(u.id, 'autorefresh', last);

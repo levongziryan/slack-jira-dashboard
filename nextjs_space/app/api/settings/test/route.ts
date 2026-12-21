@@ -5,6 +5,7 @@ import { getJiraConfig, getSheetsConfig, getSlackToken } from '@/lib/config';
 import { jiraFetch } from '@/lib/jira';
 import { llmChatCompletion, llmConfigured } from '@/lib/llm';
 import { displayName, getTgCreds, withTelegram } from '@/lib/telegram-client';
+import { sendDigest } from '@/lib/digest-send';
 import { getLlmConfig } from '@/lib/config';
 
 // Проверка подключения. Значения токенов в ответ не попадают.
@@ -59,6 +60,12 @@ export async function POST(request: Request) {
       if (!c.session) return NextResponse.json({ ok: false, detail: 'вход в Telegram не выполнен' });
       const me = await withTelegram(uid, (client) => client.getMe());
       return NextResponse.json({ ok: true, detail: `${displayName(me)}, чатов выбрано: ${c.chats.length}` });
+    }
+    if (service === 'digest') {
+      const c = await getTgCreds(uid);
+      if (!c?.session) return NextResponse.json({ ok: false, detail: 'дайджест отправляется в Telegram: сначала войдите в Telegram' });
+      await sendDigest(uid, { force: true });
+      return NextResponse.json({ ok: true, detail: 'отправлено в «Избранное» Telegram' });
     }
     return NextResponse.json({ error: 'Неизвестный сервис' }, { status: 400 });
   } catch (e: any) {

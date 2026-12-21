@@ -40,6 +40,7 @@ export const SETTING_DEFS = {
   SUGGEST_TELEGRAM_INCOMING: { secret: false, service: 'telegram', label: 'Предложения: что обещали мне в Telegram', pattern: SUGGEST_PATTERN, hint: '60' },
   TELEGRAM_SYNC_SINCE: { secret: false, service: 'telegram', label: 'Загружать данные Telegram начиная с даты (пусто: без ограничения)', pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'ГГГГ-ММ-ДД' },
   TELEGRAM_CHATS: { secret: false, service: 'telegram', label: 'Чаты для поиска обещаний', pattern: /^-?\d{3,20}(\s*,\s*-?\d{3,20})*$/, hint: 'выберите из списка' },
+  DIGEST_TIME: { secret: false, service: 'digest', label: 'Время отправки (пусто: дайджест выключен)', pattern: TIME_PATTERN, hint: '09:00' },
   SHEETS_WEBHOOK_URL: { secret: false, service: 'sheets', label: 'Адрес веб-приложения Apps Script', pattern: /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/, hint: 'https://script.google.com/macros/s/.../exec' },
   BACKUP_PASSPHRASE: { secret: true, service: 'sheets', label: 'Пароль шифрования бэкапа на Google Диске (сохраните отдельно: без него бэкап не открыть)', pattern: /^\S.{10,199}$/, hint: 'не короче 12 символов' },
   SHEETS_WEBHOOK_TOKEN: { secret: true, service: 'sheets', label: 'Секрет из скрипта (SECRET)', pattern: /^[^\s]{16,200}$/, hint: '' },
