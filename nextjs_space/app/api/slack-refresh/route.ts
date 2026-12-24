@@ -53,7 +53,7 @@ async function refreshSlack(uid: string): Promise<Response> {
 
     // 2) Мои обещания в моих сообщениях
     const own = await collectOwnPromises(ctx);
-    // Мои вопросы старше суток: без ответа становятся предложениями
+    // Вопросы и «дела на сейчас» после паузы: без ответа становятся предложениями
     let questions = { suggested: 0, answered: 0 };
     let questionsError: string | null = null;
     try { questions = await releaseQuestions(ctx); }

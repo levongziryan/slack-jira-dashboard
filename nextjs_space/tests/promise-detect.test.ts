@@ -102,3 +102,13 @@ test('направление не указано: во входящих Slack о
   model(JSON.stringify({ promises: [yes(0, { direction: undefined })] }));
   assert.equal((await detect([item(0)])).out[0].direction, 'mine');
 });
+
+test('вопрос и дело на сейчас бывают только моими, вопрос важнее', async () => {
+  model(JSON.stringify({ promises: [yes(0, { ask: true, soon: true }), yes(1, { soon: true }), yes(2)] }));
+  const r = await detect([item(0), item(1), item(2)]);
+  assert.deepEqual([0, 1, 2].map((i) => [r.out[i].ask, r.out[i].soon]), [[true, false], [false, true], [false, false]]);
+  net.restore();
+  model(JSON.stringify({ promises: [yes(0, { direction: 'incoming', ask: true, soon: true })] }));
+  const inc = (await detect([item(0, 'Анна Смирнова')], 'slack-incoming')).out[0];
+  assert.deepEqual([inc.ask, inc.soon], [false, false]);
+});
