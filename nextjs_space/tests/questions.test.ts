@@ -1,7 +1,8 @@
 // Мои вопросы другим людям: что считается ответом, куда попадает вопрос и что о нём видно дальше.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answeredInChannel, answeredInTelegram, answeredInThread, waitedEnough, type TgMsg } from '@/lib/questions';
+import { answeredInChannel, answeredInTelegram, answeredInThread, continuedInSlack, continuedInTelegram, firstStatus, holdOver, waitedEnough, type TgMsg } from '@/lib/questions';
+import { parseSchedule } from '@/lib/schedule';
 import { groupWaiting, reminderText } from '@/lib/waiting';
 import { collectDigest, digestText } from '@/lib/digest';
 import { computeMetrics } from '@/lib/metrics';
@@ -32,7 +33,7 @@ test('Slack вне треда: в личной переписке любой о�
 });
 
 test('Telegram: ответ на вопрос, обращение ко мне, сообщение того, кого я спросил', () => {
-  const msg = (id: number, o: Partial<TgMsg> = {}): TgMsg => ({ id, out: false, senderId: '7', username: 'oleg_kim', text: 'да', replyTo: null, mentionsMe: false, ...o });
+  const msg = (id: number, o: Partial<TgMsg> = {}): TgMsg => ({ id, date: 0, out: false, senderId: '7', username: 'oleg_kim', text: 'да', replyTo: null, mentionsMe: false, ...o });
   const own = msg(10, { out: true, senderId: '1', username: 'me', text: '@anna_s когда готово?' });
   const q = { id: 10, text: own.text, direct: false };
   assert.equal(answeredInTelegram(q, [own, msg(11)]), false);
@@ -45,6 +46,37 @@ test('Telegram: ответ на вопрос, обращение ко мне, с
   const reply = { ...own, text: 'а когда?', replyTo: 8 };
   assert.equal(answeredInTelegram({ ...q, text: 'а когда?' }, [msg(8), reply, msg(11)]), true);
   assert.equal(answeredInTelegram({ ...q, text: 'а когда?' }, [msg(8), reply, msg(11, { senderId: '9' })]), false);
+});
+
+test('дело на сейчас: пауза 4 рабочих часа, ночь и выходные не считаются', () => {
+  const s = parseSchedule({ SCHEDULE_TZ: 'Europe/Minsk', SCHEDULE_DAYS: '1,2,3,4,5', SCHEDULE_FROM: '09:00', SCHEDULE_TO: '18:00' });
+  const over = (asked: string, now: string, ask = false, sch = s) => holdOver({ ask, datetime: new Date(asked) }, sch, Date.parse(now));
+  // четверг 24.12.2026, 10:00 в Минске
+  assert.equal(over('2026-12-24T07:00:00Z', '2026-12-24T10:45:00Z'), false);
+  assert.equal(over('2026-12-24T07:00:00Z', '2026-12-24T11:00:00Z'), true);
+  // пятница 17:00: час в пятницу и три в понедельник
+  assert.equal(over('2026-12-25T14:00:00Z', '2026-12-28T08:45:00Z'), false);
+  assert.equal(over('2026-12-25T14:00:00Z', '2026-12-28T09:00:00Z'), true);
+  // без настроек часы идут подряд; вопрос ждёт обычные сутки
+  assert.equal(over('2026-12-26T20:00:00Z', '2026-12-27T00:00:00Z', false, parseSchedule({})), true);
+  assert.equal(over('2026-12-24T07:00:00Z', '2026-12-25T06:59:00Z', true), false);
+  // расписание почти без часов не держит дольше недели
+  assert.equal(over('2026-12-17T07:00:00Z', '2026-12-24T07:00:00Z', false, parseSchedule({ SCHEDULE_FROM: '09:00', SCHEDULE_TO: '09:00' })), true);
+});
+
+test('дело на сейчас: сделанным считается моё новое сообщение там же, но не сразу следующее', () => {
+  const m = (ts: string, user = ME, o = {}) => ({ ts, user, text: 'готово', ...o });
+  assert.equal(continuedInSlack('1000.1', ME, [m('1000.1'), m('1060.1')]), false); // «минут 10» через минуту
+  assert.equal(continuedInSlack('1000.1', ME, [m('900.1'), m('1200.1', ANNA)]), false);
+  assert.equal(continuedInSlack('1000.1', ME, [m('1200.1', ME, { subtype: 'channel_join' })]), false);
+  assert.equal(continuedInSlack('1000.1', ME, [m('1200.1')]), true);
+  const tg = (id: number, sec: number, out = true): TgMsg => ({ id, date: sec * 1000, out, senderId: '1', username: '', text: 'готово', replyTo: null, mentionsMe: false });
+  assert.equal(continuedInTelegram(10, new Date(1000_000), [tg(10, 1000), tg(11, 1060), tg(12, 1500, false)]), false);
+  assert.equal(continuedInTelegram(10, new Date(1000_000), [tg(10, 1000), tg(11, 1500)]), true);
+});
+
+test('придерживаются вопросы и дела на сейчас, обычное обещание предлагается сразу', () => {
+  assert.deepEqual([[true, false], [false, true], [false, false]].map(([ask, soon]) => firstStatus({ ask, soon })), ['held', 'held', 'suggested']);
 });
 
 test('«Жду»: напоминание цитирует вопрос', () => {
@@ -68,8 +100,9 @@ test('дайджест и метрики: вопрос не моё обещан�
   assert.equal(m.now.active, 1);
 });
 
-test('промпт спрашивает у модели, вопрос это или моё обещание', () => {
+test('промпт спрашивает у модели, вопрос это, дело на сейчас или обычное обещание', () => {
   const p = buildSystemPrompt('slack-mine', '2026-12-24', 'Иван Петров', { definition: '', examples: { accepted: [], notPromise: [] } });
   assert.match(p, /- ask: только для mine\. true, если Иван Петров сам ничего не обещает/);
-  assert.match(p, /"ask":false/);
+  assert.match(p, /- soon: только для mine без ask/);
+  assert.match(p, /"ask":false,"soon":false/);
 });

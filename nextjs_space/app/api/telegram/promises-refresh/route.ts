@@ -12,9 +12,11 @@ import { isMuted, loadSuggestRules } from '@/lib/suggest-rules';
 import { logError } from '@/lib/error-log';
 import { runMaybeAsJob } from '@/lib/jobs';
 import { requestUserId } from '@/lib/internal-auth';
-import { answeredInTelegram, waitedEnough, type TgMsg } from '@/lib/questions';
+import { answeredInTelegram, continuedInTelegram, firstStatus, holdOver, type TgMsg } from '@/lib/questions';
 import { heldQuestions, settleQuestion } from '@/lib/held-questions';
 import type { SuggestRuleLite } from '@/lib/suggest-rules';
+import { parseSchedule } from '@/lib/schedule';
+import { getUserSettings } from '@/lib/settings';
 
 const MAX_PER_RUN = 40;
 const PER_CHAT = 100;
@@ -61,7 +63,7 @@ async function refreshTelegram(uid: string): Promise<Response> {
         chats.set(chatId, {
           direct: Boolean(d.isUser),
           msgs: list.map((m: any) => ({
-            id: m.id, out: Boolean(m.out), senderId: String(m.senderId ?? ''), username: String(m.sender?.username ?? ''),
+            id: m.id, date: Number(m.date ?? 0) * 1000, out: Boolean(m.out), senderId: String(m.senderId ?? ''), username: String(m.sender?.username ?? ''),
             text: String(m.message ?? ''), replyTo: m.replyTo?.replyToMsgId ?? null, mentionsMe: Boolean(m.mentioned),
           })),
         });
@@ -132,14 +134,14 @@ async function refreshTelegram(uid: string): Promise<Response> {
           condition: d.condition,
           deadline: d.deadline,
           ask: d.ask,
-          status: d.ask ? 'held' : 'suggested', // вопрос ждёт ответа сутки, см. lib/questions.ts
+          status: firstStatus(d), // вопросы и «дела на сейчас» сначала придерживаются
           sourceText: m.text.slice(0, 600),
           permalink: m.link,
           priority: false,
           note: `Авто-определение (Telegram${incoming ? ', входящее' : ''}), уверенность ${(d.confidence * 100).toFixed(0)}%`,
         },
       });
-      if (!d.ask) suggested++;
+      if (firstStatus(d) === 'suggested') suggested++;
     }
     await markAnalyzed(uid, fresh.filter((_, i) => det.okIdx.has(i)).map(aid));
     suggested += await releaseTelegram(uid, chats, muteRules);
@@ -150,13 +152,18 @@ async function refreshTelegram(uid: string): Promise<Response> {
   }
 }
 
-// Мои вопросы: ответили - скрыть сразу, сутки без ответа - предложить. Возвращает число новых предложений.
+// Вопросы и «дела на сейчас»: ответили или сделано - скрыть сразу, пауза кончилась - предложить. Возвращает число новых предложений.
 async function releaseTelegram(uid: string, chats: Map<string, Chat>, rules: SuggestRuleLite[]): Promise<number> {
   let suggested = 0;
-  for (const q of await heldQuestions(uid, 'T-')) {
+  const held = await heldQuestions(uid, 'T-');
+  if (held.length === 0) return 0;
+  const schedule = parseSchedule(await getUserSettings(uid));
+  for (const q of held) {
     const chat = chats.get(q.channelId);
-    const answered = !!chat && answeredInTelegram({ id: Number(q.ts), text: q.sourceText, direct: chat.direct }, chat.msgs);
-    if (!answered && !waitedEnough(q.datetime)) continue;
+    const answered = !!chat && (q.ask
+      ? answeredInTelegram({ id: Number(q.ts), text: q.sourceText, direct: chat.direct }, chat.msgs)
+      : continuedInTelegram(Number(q.ts), q.datetime, chat.msgs));
+    if (!answered && !holdOver(q, schedule)) continue;
     if ((await settleQuestion(uid, q, answered, rules)) === 'suggested') suggested++;
   }
   return suggested;

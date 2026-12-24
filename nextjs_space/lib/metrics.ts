@@ -53,7 +53,7 @@ const suggestionKey = (id: string) => /^(SI|S|JI|J|TI|T)-/.exec(id)?.[1] ?? null
 const emptyAccuracy = (): Accuracy => ({ accepted: 0, rejected: 0, notPromise: 0, notRelevant: 0, pending: 0 });
 
 function addToAccuracy(a: Accuracy, p: PromiseRow) {
-  if (HIDDEN_STATUSES.includes(p.status)) return; // вопрос ещё ждёт ответа или уже получил его: пользователю не предлагался
+  if (HIDDEN_STATUSES.includes(p.status)) return; // придержано или уже решено (lib/questions.ts): пользователю не предлагалось
   if (p.status === 'suggested') { if (!p.deleted) a.pending++; return; }
   if (p.status === 'rejected') {
     if (p.rejectReason === 'rule') return; // отклонило правило, а не человек

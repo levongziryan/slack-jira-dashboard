@@ -16,6 +16,7 @@ export type Detected = {
   why: string;        // почему это обещание, показывается на карточке
   confidence: number;
   ask: boolean;       // мой вопрос или просьба: жду результата от другого человека
+  soon: boolean;      // собираюсь сделать прямо сейчас: «сейчас гляну»
 };
 
 // Определение пользователя и его последние решения: принятые предложения и отклонённые как "Не обещание".
@@ -131,6 +132,7 @@ export async function detectPromises(
         why: String(p.why ?? '').slice(0, 300),
         confidence: Number(p.confidence ?? 0),
         ask: direction === 'mine' && p.ask === true,
+        soon: direction === 'mine' && p.ask !== true && p.soon === true,
       };
     }
   }

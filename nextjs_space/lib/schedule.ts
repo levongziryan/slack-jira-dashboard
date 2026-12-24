@@ -52,6 +52,18 @@ export function timeAllowed(s: Schedule, minutes: number, includeEnd = false): b
   return s.from <= s.to ? minutes >= s.from && beforeEnd : minutes >= s.from || beforeEnd;
 }
 
+// Прошло ли с момента from столько рабочих часов. Шаг 15 минут; расписание почти без часов не держит дольше недели.
+export function workedSince(from: Date, hours: number, now: Date, s: Schedule): boolean {
+  const STEP = 15 * 60_000;
+  let left = hours * 3600_000;
+  if (now.getTime() - from.getTime() >= 7 * 24 * 3600_000) return true;
+  for (let at = from.getTime(); at + STEP <= now.getTime() && left > 0; at += STEP) {
+    const t = localTime(new Date(at), s.tz);
+    if (s.days.includes(t.day) && timeAllowed(s, t.minutes)) left -= STEP;
+  }
+  return left <= 0;
+}
+
 // Пора ли обновить канал. last - прошлое автообновление, null: ещё не было.
 // Частота: рабочее время и прошёл интервал, поэтому в начале рабочего дня обновление идёт сразу.
 // Точное время: последнее прошедшее сегодня время, после которого обновления не было. Если сервер

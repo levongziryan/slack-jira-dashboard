@@ -4,6 +4,7 @@ import { loadAnalyzedSet, markAnalyzed } from '@/lib/analyzed';
 import { displayChannel } from '@/lib/channel-label';
 import { getOwnerNames } from '@/lib/config';
 import { matchesRules } from '@/lib/priority';
+import { firstStatus } from '@/lib/questions';
 import { detectPromises } from '@/lib/promise-detect';
 import { withSlackContext } from '@/lib/slack-context';
 import { threadTsFromPermalink } from '@/lib/slack-sync';
@@ -89,7 +90,7 @@ export async function collectOwnPromises(ctx: SlackRefresh): Promise<OwnResult> 
           condition: det.condition,
           deadline: det.deadline,
           ask: det.ask,
-          status: det.ask ? 'held' : 'suggested', // вопрос ждёт ответа сутки, см. lib/questions.ts
+          status: firstStatus(det), // вопросы и «дела на сейчас» сначала придерживаются
           sourceText: m.text,
           permalink: m.permalink,
           threadTs: m.threadTs,
@@ -97,7 +98,7 @@ export async function collectOwnPromises(ctx: SlackRefresh): Promise<OwnResult> 
           note: det.confidence ? `Авто-определение, уверенность ${(det.confidence * 100).toFixed(0)}%` : 'Авто-определение',
         },
       });
-      if (!det.ask) suggested++;
+      if (firstStatus(det) === 'suggested') suggested++;
     }
     // Помечаем как проанализированные только тексты с успешным ответом модели, остальные повторим.
     if (detected.okIdx.size > 0) {
