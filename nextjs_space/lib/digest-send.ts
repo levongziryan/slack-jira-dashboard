@@ -18,7 +18,7 @@ export async function sendDigest(userId: string, opts: { since?: Date | null; fo
   const since = opts.since && now.getTime() - opts.since.getTime() < 7 * DAY ? opts.since : new Date(now.getTime() - DAY);
   const rows = await prisma.promise.findMany({
     where: { userId, deleted: false, status: { in: ['active', 'suggested'] } },
-    select: { id: true, action: true, toWhom: true, author: true, channel: true, deadline: true, status: true, createdAt: true },
+    select: { id: true, ask: true, action: true, toWhom: true, author: true, channel: true, deadline: true, status: true, createdAt: true },
     take: 2000,
   });
   const digest = collectDigest(rows, today, since);

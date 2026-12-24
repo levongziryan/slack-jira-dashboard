@@ -19,7 +19,7 @@ const match = (ts: string, user: string, text: string, thread = '') =>
   ({ ts, user, username: 'login', text, channel: { id: C, name: 'general' }, permalink: link(ts, thread) });
 
 // Что Slack отдаёт в тесте; каждый тест может поменять.
-let slack: { mentions: any[]; own: any[]; replies: any[]; reactions: any[]; searchError?: string; modelDown?: boolean; ownError?: string };
+let slack: { mentions: any[]; own: any[]; replies: any[]; reactions: any[]; history?: any[]; repliesError?: string; ask?: boolean; searchError?: string; modelDown?: boolean; ownError?: string };
 let net: ReturnType<typeof fakeFetch>;
 let userSeq = 0;
 let uid = '';
@@ -49,7 +49,8 @@ beforeEach(() => {
     'https://slack.com/api/reactions.list': () => ({ ok: true, items: slack.reactions, paging: { pages: 1 } }),
     'https://slack.com/api/reactions.get': () => ({ ok: true, message: { reactions: [{ name: 'pushpin', users: [ME], count: 1 }] } }),
     'https://slack.com/api/reactions.remove': () => ({ ok: true }),
-    'https://slack.com/api/conversations.replies': () => ({ ok: true, messages: slack.replies }),
+    'https://slack.com/api/conversations.replies': () => (slack.repliesError ? { ok: false, error: slack.repliesError } : { ok: true, messages: slack.replies }),
+    'https://slack.com/api/conversations.history': () => ({ ok: true, messages: slack.history ?? [] }),
     'https://slack.com/api/users.info': (u) => ({ ok: true, user: { real_name: u.searchParams.get('user') === ANNA ? 'Анна Смирнова' : 'Иван Петров' } }),
     'https://slack.com/api/users.list': () => ({ ok: true, members: [] }),
     // Модель находит обещание в каждом сообщении.
@@ -57,7 +58,7 @@ beforeEach(() => {
       if (slack.modelDown) return new Response('{"error":{"message":"перегрузка"}}', { status: 529 });
       const ids = [...init.body.messages[0].content.matchAll(/^\[(\d+)\]/gm)].map((m: any) => Number(m[1]));
       const direction = init.body.system.includes('Ищи только "incoming"') ? 'incoming' : 'mine';
-      return llmText(JSON.stringify({ promises: ids.map((i) => ({ i, promise: true, direction, who: '', action: `дело ${i}`, why: 'обещал', confidence: 0.9 })) }));
+      return llmText(JSON.stringify({ promises: ids.map((i) => ({ i, promise: true, direction, ask: direction === 'mine' && !!slack.ask, who: '', action: `дело ${i}`, why: 'обещал', confidence: 0.9 })) }));
     },
   });
 });
@@ -205,4 +206,68 @@ test('ошибки Slack: поиск упоминаний останавлива
   assert.equal(part.status, 200);
   assert.match(part.body.warning, /ratelimited/);
   assert.equal(db.mention.length, 1);
+});
+
+// Один мой вопрос, заданный hours часов назад, без других сообщений.
+function onlyQuestion(hours: number, thread = '') {
+  const ts = at(hours);
+  Object.assign(slack, { mentions: [], own: [match(ts, ME, `<@${ANNA}> когда пришлёшь данные?`, thread)], ask: true, history: [],
+    replies: [{ ts, user: ME, text: `<@${ANNA}> когда пришлёшь данные?` }] });
+  return ts;
+}
+
+test('свежий вопрос придержан: предложения нет, через сутки без ответа появляется без повторного вызова модели', async () => {
+  const ts = onlyQuestion(3);
+  const first = await refresh();
+  assert.equal(promise(`S-${ts}`)!.status, 'held');
+  assert.equal(promise(`S-${ts}`)!.ask, true);
+  assert.deepEqual([first.body.suggested, first.body.suggestedTotal], [0, 0]);
+  const calls = net.calls.filter((c) => c.url === ANTHROPIC).length;
+
+  promise(`S-${ts}`)!.datetime = new Date(Date.now() - 25 * 3600_000);
+  promise(`S-${ts}`)!.createdAt = new Date(0);
+  const second = await refresh();
+  assert.equal(promise(`S-${ts}`)!.status, 'suggested');
+  assert.ok(promise(`S-${ts}`)!.createdAt.getTime() > Date.now() - 60_000); // попадёт в дайджест как новое
+  assert.deepEqual([second.body.suggested, second.body.suggestedTotal], [1, 1]);
+  assert.equal(net.calls.filter((c) => c.url === ANTHROPIC).length, calls);
+});
+
+test('на вопрос ответили в треде или следующим сообщением в канале: предложения не будет', async () => {
+  let ts = onlyQuestion(30);
+  slack.replies.push({ ts: at(29), user: ANNA, text: 'сегодня' });
+  await refresh();
+  assert.equal(promise(`S-${ts}`)!.status, 'answered');
+
+  resetDb(db);
+  ts = onlyQuestion(30);
+  slack.history = [{ ts: at(28), user: ANNA, text: 'сегодня' }];
+  const { body } = await refresh();
+  assert.equal(promise(`S-${ts}`)!.status, 'answered');
+  assert.equal(body.suggested, 0);
+});
+
+test('Slack не дал проверить ответ: временный сбой ждёт следующего раза, без прав вопрос показывается', async () => {
+  let ts = onlyQuestion(30);
+  slack.repliesError = 'ratelimited';
+  await refresh();
+  assert.equal(promise(`S-${ts}`)!.status, 'held');
+  promise(`S-${ts}`)!.datetime = new Date(Date.now() - 80 * 3600_000); // сбой длится трое суток
+  await refresh();
+  assert.equal(promise(`S-${ts}`)!.status, 'suggested');
+
+  resetDb(db);
+  ts = onlyQuestion(30);
+  slack.repliesError = 'missing_scope';
+  await refresh();
+  assert.equal(promise(`S-${ts}`)!.status, 'suggested');
+});
+
+test('канал заглушили, пока вопрос ждал ответа: предложения не будет', async () => {
+  const ts = onlyQuestion(3);
+  await refresh();
+  promise(`S-${ts}`)!.datetime = new Date(Date.now() - 25 * 3600_000);
+  db.suggestRule.push({ userId: uid, source: 'slack', type: 'channel', value: C });
+  await refresh();
+  assert.deepEqual([promise(`S-${ts}`)!.status, promise(`S-${ts}`)!.rejectReason], ['rejected', 'rule']);
 });

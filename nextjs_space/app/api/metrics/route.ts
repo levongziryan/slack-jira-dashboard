@@ -18,7 +18,7 @@ export async function GET() {
     const [promises, visits, firstVisit, usage, firstUsage] = await Promise.all([
       prisma.promise.findMany({
         where: { userId, OR: [{ status: 'active' }, { createdAt: { gte: since } }, { completedAt: { gte: since } }, { deadline: { gte: from } }] },
-        select: { id: true, status: true, rejectReason: true, deleted: true, deadline: true, datetime: true, createdAt: true, completedAt: true, completedSource: true },
+        select: { id: true, ask: true, status: true, rejectReason: true, deleted: true, deadline: true, datetime: true, createdAt: true, completedAt: true, completedSource: true },
       }),
       prisma.visitDay.findMany({ where: { userId, day: { gte: from } }, select: { day: true } }),
       prisma.visitDay.aggregate({ where: { userId }, _min: { day: true } }),

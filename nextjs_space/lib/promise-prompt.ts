@@ -55,7 +55,8 @@ export function buildSystemPrompt(kind: DetectKind, today: string, me: string, s
 
 Поля ответа:
 - i: номер сообщения.
-- who: для mine кому обещано (имя или роль, иначе пусто), для incoming кто обещает (имя как в тексте).
+- who: для mine кому обещано (имя или роль, иначе пусто), а если ask, то кого попросили или спросили, для incoming кто обещает (имя как в тексте).
+- ask: только для mine. true, если ${me} сам ничего не обещает, а просит, поручает или спрашивает другого человека и ждёт от него ответа или результата; false, если ${me} берёт действие на себя.
 - action: коротко, что будет сделано. Для incoming начни с имени: «Анна: подготовит доступ».
 - condition: условие выполнения или пусто.
 - deadline: срок как YYYY-MM-DD или пусто. Относительный срок считай от даты сообщения. Сегодня ${today}.
@@ -63,7 +64,7 @@ export function buildSystemPrompt(kind: DetectKind, today: string, me: string, s
 - confidence: 0.9 и выше - прямое обещание с понятным действием; 0.7-0.8 - обещание ясно из контекста; 0.5-0.6 - есть сомнения, ниже - скорее не обещание.
 
 Ответь строго JSON без markdown. Внутри строк вместо двойных кавычек ставь «ёлочки», переводов строк не делай:
-{"promises":[{"i":0,"promise":true,"direction":"mine|incoming","who":"","action":"","condition":"","deadline":"","why":"","confidence":0.0},{"i":1,"promise":false}]}`);
+{"promises":[{"i":0,"promise":true,"direction":"mine|incoming","ask":false,"who":"","action":"","condition":"","deadline":"","why":"","confidence":0.0},{"i":1,"promise":false}]}`);
   return parts.join('\n\n');
 }
 

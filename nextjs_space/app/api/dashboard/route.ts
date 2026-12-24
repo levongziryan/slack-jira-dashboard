@@ -15,11 +15,12 @@ export async function GET() {
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
   const [activeCount, overduePromises, mentionsLast7, priorityMentions, mentionsMonth] = await Promise.all([
-    prisma.promise.count({ where: { userId: uid, status: 'active', deleted: false } }),
+    prisma.promise.count({ where: { userId: uid, status: 'active', ask: false, deleted: false } }),
     prisma.promise.count({
       where: {
         userId: uid,
         status: 'active',
+        ask: false, // мои вопросы другим живут в «Жду»
         deleted: false,
         deadline: { not: '', lt: today },
       },
@@ -29,7 +30,7 @@ export async function GET() {
     (async () => {
       const [m, pr] = await Promise.all([
         prisma.mention.count({ where: { userId: uid, deleted: false, priority: true, handled: false, AND: [{ OR: [{ handledSource: null }, { handledSource: { not: 'saved' } }] }] } }),
-        prisma.promise.count({ where: { userId: uid, deleted: false, priority: true, status: { in: ['active', 'suggested'] }, AND: [{ OR: [{ completedSource: null }, { completedSource: { not: 'saved' } }] }] } }),
+        prisma.promise.count({ where: { userId: uid, deleted: false, priority: true, status: { in: ['active', 'suggested'] }, NOT: { status: 'active', ask: true }, AND: [{ OR: [{ completedSource: null }, { completedSource: { not: 'saved' } }] }] } }),
       ]);
       return m + pr;
     })(),

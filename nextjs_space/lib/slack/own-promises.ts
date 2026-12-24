@@ -88,7 +88,8 @@ export async function collectOwnPromises(ctx: SlackRefresh): Promise<OwnResult> 
           why: det.why,
           condition: det.condition,
           deadline: det.deadline,
-          status: 'suggested',
+          ask: det.ask,
+          status: det.ask ? 'held' : 'suggested', // вопрос ждёт ответа сутки, см. lib/questions.ts
           sourceText: m.text,
           permalink: m.permalink,
           threadTs: m.threadTs,
@@ -96,7 +97,7 @@ export async function collectOwnPromises(ctx: SlackRefresh): Promise<OwnResult> 
           note: det.confidence ? `Авто-определение, уверенность ${(det.confidence * 100).toFixed(0)}%` : 'Авто-определение',
         },
       });
-      suggested++;
+      if (!det.ask) suggested++;
     }
     // Помечаем как проанализированные только тексты с успешным ответом модели, остальные повторим.
     if (detected.okIdx.size > 0) {

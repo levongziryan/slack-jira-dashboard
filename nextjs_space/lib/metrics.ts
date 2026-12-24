@@ -1,5 +1,6 @@
 import { minskPeriod } from '@/lib/dashboard-title';
 import { isIncoming } from '@/lib/promise-source';
+import { HIDDEN_STATUSES } from '@/lib/questions';
 
 // Метрики продукта за последние 4 календарные недели (с понедельника). Чистый расчёт без обращений к базе.
 
@@ -9,7 +10,7 @@ export const EXACT_COMPLETION_SINCE = '2026-12-17';
 const STALE_DAYS = 14;
 
 export interface PromiseRow {
-  id: string; status: string; rejectReason: string; deleted: boolean; deadline: string;
+  id: string; ask?: boolean; status: string; rejectReason: string; deleted: boolean; deadline: string;
   datetime: Date; createdAt: Date; completedAt: Date | null; completedSource: string | null;
 }
 export interface UsageRow { day: string; task: string; model: string; calls: number; inputTokens: number; outputTokens: number; costUsd: number | null }
@@ -52,6 +53,7 @@ const suggestionKey = (id: string) => /^(SI|S|JI|J|TI|T)-/.exec(id)?.[1] ?? null
 const emptyAccuracy = (): Accuracy => ({ accepted: 0, rejected: 0, notPromise: 0, notRelevant: 0, pending: 0 });
 
 function addToAccuracy(a: Accuracy, p: PromiseRow) {
+  if (HIDDEN_STATUSES.includes(p.status)) return; // вопрос ещё ждёт ответа или уже получил его: пользователю не предлагался
   if (p.status === 'suggested') { if (!p.deleted) a.pending++; return; }
   if (p.status === 'rejected') {
     if (p.rejectReason === 'rule') return; // отклонило правило, а не человек
@@ -77,7 +79,7 @@ export function computeMetrics(input: {
   const today = localDay(now);
   const ranges = metricWeeks(now);
   const start = ranges[0].from;
-  const mine = promises.filter((p) => !p.deleted && !isIncoming(p.id) && p.completedSource !== 'saved');
+  const mine = promises.filter((p) => !p.deleted && !isIncoming(p.id) && !p.ask && p.completedSource !== 'saved');
   const suggestions = promises.filter((p) => suggestionKey(p.id) && localDay(p.createdAt) >= start);
 
   const weeks = ranges.map(({ from, to }): WeekMetrics => {

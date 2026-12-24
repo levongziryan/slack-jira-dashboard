@@ -35,7 +35,7 @@ function matches(row: Row, where: Row = {}): boolean {
 
 const DEFAULTS: Record<string, () => Row> = {
   mention: () => ({ handled: false, handledAt: null, handledSource: null, queued: false, deleted: false, deletedAt: null }),
-  promise: () => ({ deleted: false, deletedAt: null, completedSource: null, rejectReason: null, updatedAt: new Date(), createdAt: new Date() }),
+  promise: () => ({ ask: false, deleted: false, deletedAt: null, completedSource: null, rejectReason: null, updatedAt: new Date(), createdAt: new Date() }),
   savedItem: () => ({ handled: false, handledAt: null }),
 };
 

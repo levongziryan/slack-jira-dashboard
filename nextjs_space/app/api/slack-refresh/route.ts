@@ -13,6 +13,7 @@ import { loadSlackRefresh } from '@/lib/slack/context';
 import { collectIncoming } from '@/lib/slack/incoming';
 import { collectMentions } from '@/lib/slack/mentions';
 import { collectOwnPromises } from '@/lib/slack/own-promises';
+import { releaseQuestions } from '@/lib/slack/questions';
 import { syncReactions, type PinsResult } from '@/lib/slack/pins';
 import { collectThreadIncoming } from '@/lib/slack/thread-incoming';
 
@@ -52,6 +53,11 @@ async function refreshSlack(uid: string): Promise<Response> {
 
     // 2) Мои обещания в моих сообщениях
     const own = await collectOwnPromises(ctx);
+    // Мои вопросы старше суток: без ответа становятся предложениями
+    let questions = { suggested: 0, answered: 0 };
+    let questionsError: string | null = null;
+    try { questions = await releaseQuestions(ctx); }
+    catch (e: any) { questionsError = String(e?.message ?? e).slice(0, 300); }
 
     // 3) Реакции: пины, ✅ и ⏳
     const pins: PinsResult = { savedCount: 0, newSaved: 0, reconciled: { mentions: 0, promises: 0, saved: 0 } };
@@ -99,16 +105,18 @@ async function refreshSlack(uid: string): Promise<Response> {
       analyzed: own.analyzed,
       analyzedMarked: own.analyzedMarked,
       llm: own.llm,
+      questions,
       threadIncoming,
     };
     const { upserted, newMentions } = mentions;
     const { savedCount, newSaved, reconciled } = pins;
-    const suggested = own.suggested;
+    const suggested = own.suggested + questions.suggested;
     // Каждая частичная ошибка обновления - отдельной записью в журнал.
     const partial: [string, string | null | undefined][] = [
       ['slack: поиск своих сообщений', ownError],
       ['slack: анализ обязательств (LLM)', own.llm?.error],
       ['slack: реакции', reactionsError],
+      ['slack: проверка ответов на вопросы', questionsError],
       ['slack: память анализа', own.storeError],
       ['slack: входящие обещания', incomingError],
       ['slack: входящие обещания из тредов без тега', threadIncoming.error],
