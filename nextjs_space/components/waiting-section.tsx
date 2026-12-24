@@ -22,7 +22,7 @@ async function setStatus(id: string, status: string) {
   if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? 'Не удалось сохранить');
 }
 
-/** Что обещали мне: по людям, со сроками и готовым текстом напоминания. Сообщения сам дашборд не отправляет. */
+/** Что обещали мне и мои вопросы без ответа: по людям, со сроками и готовым текстом напоминания. Сообщения сам дашборд не отправляет. */
 export function WaitingSection({ search, reloadToken, onChange }: Props) {
   const [data, setData] = useState<{ today: string; groups: WaitingGroup[] } | null>(null);
   const [error, setError] = useState('');
@@ -55,7 +55,7 @@ export function WaitingSection({ search, reloadToken, onChange }: Props) {
     .map((g) => ({ ...g, items: q && !g.person.toLowerCase().includes(q) ? g.items.filter((i) => `${i.action} ${i.channel}`.toLowerCase().includes(q)) : g.items }))
     .filter((g) => g.items.length > 0);
   if (groups.length === 0) {
-    return <p className="py-12 text-center text-muted-foreground">{q ? 'По запросу ничего не найдено' : 'Никто ничего не должен. Сюда попадают принятые предложения с меткой «мне обещали».'}</p>;
+    return <p className="py-12 text-center text-muted-foreground">{q ? 'По запросу ничего не найдено' : 'Никто ничего не должен. Сюда попадают принятые предложения с метками «мне обещали» и «жду ответа».'}</p>;
   }
 
   return (

@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { minskPeriod } from '@/lib/dashboard-title';
 
 // Мои обещания за период для недельного отчёта: выполненные, взятые и ещё открытые, просроченные.
-// Входящие (JI-, SI-, TI-) и перенесённые в «Отложенные» не учитываются.
+// Входящие (JI-, SI-, TI-), вопросы другим (ask) и перенесённые в «Отложенные» не учитываются.
 export async function GET(request: Request) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
   const mine: any = {
     userId: uid,
     deleted: false,
+    ask: false,
     AND: [
       { NOT: { id: { startsWith: 'JI-' } } },
       { NOT: { id: { startsWith: 'SI-' } } },

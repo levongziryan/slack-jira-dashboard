@@ -20,6 +20,8 @@ export async function GET(request: Request) {
 
   // completedSource 'saved' = сообщение перенесено в "Отложенные" (пин), в обещаниях не показываем
   const where: any = { userId: session.user.id, status, deleted: false, AND: [{ OR: [{ completedSource: null }, { completedSource: { not: 'saved' } }] }] };
+  // Принятый вопрос другому человеку не моё дело: он показывается в «Жду»
+  if (status === 'active') where.ask = false;
   // Источник кодируется префиксом id: J-/JI- Jira, T-/TI- Telegram, S-/SI-/PB-/PM- Slack, P- вручную
   // (старые P- со ссылкой на slack.com - из Slack); входящие: JI-, SI-, TI-.
   if (source === 'jira') where.AND.push({ id: { startsWith: 'J' } });

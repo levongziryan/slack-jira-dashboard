@@ -31,6 +31,7 @@ interface PromiseRow {
   priority: boolean;
   note: string;
   jiraKey?: string;
+  ask?: boolean; // мой вопрос или просьба: жду ответа
 }
 
 type Issue = { key: string; summary: string; status: string; done: boolean; url: string };
@@ -180,7 +181,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
   const toggleStatus = (id: string, newStatus: string, rejectReason?: 'not_promise' | 'not_relevant', deadline?: string) => {
     const message: Record<string, string> = {
       completed: 'Обещание закрыто',
-      active: status === 'suggested' ? 'Добавлено в активные' : 'Обещание открыто',
+      active: promises.find((p) => p.id === id)?.ask ? 'Добавлено в «Жду»' : status === 'suggested' ? 'Добавлено в активные' : 'Обещание открыто',
       rejected: rejectReason === 'not_promise' ? 'Отклонено: не обещание' : 'Отклонено: не актуально',
     };
     change(promises.filter((p) => p.id === id), () => ({ status: newStatus, rejectReason, ...(deadline ? { deadline } : {}) }), message[newStatus] ?? 'Обновлено');
@@ -309,6 +310,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
                 {/* Источник вместо служебного id; пустые "кому" и канал не выводятся */}
                 <span className={`rounded px-1.5 text-xs font-semibold ${SOURCE_CLASS[promiseSource(p)]}`}>{SOURCE_LABEL[promiseSource(p)]}</span>
                 {isIncoming(p.id) && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">мне обещали</span>}
+                {p.ask && <span className="rounded bg-emerald-500/15 px-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">жду ответа</span>}
                 {p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">→ {p.toWhom}</span>}
                 {p?.channel?.trim() && p.channel.trim() !== p?.toWhom?.trim() && <span className="text-xs text-muted-foreground">{displayChannel(p.channel)}</span>}
                 {jira.links[p.id] && (
@@ -373,7 +375,7 @@ export function PromisesSection({ status, search, channel, to, priorityOnly, ove
                   <CalendarClock className="h-4 w-4" />
                 </button>
               )}
-              {status === 'active' && jira.available && !jira.links[p.id] && !p.jiraKey && !isIncoming(p.id) && (
+              {status === 'active' && jira.available && !jira.links[p.id] && !p.jiraKey && !isIncoming(p.id) && !p.ask && (
                 <button
                   onClick={() => setCreating(p)}
                   className="p-2.5 sm:p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition"

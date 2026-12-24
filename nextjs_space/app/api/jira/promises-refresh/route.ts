@@ -96,6 +96,7 @@ async function refreshJiraPromises(uid: string): Promise<Response> {
           why: d.why,
           condition: d.condition,
           deadline: d.deadline,
+          ask: d.ask, // в Jira вопрос предлагается сразу: ответа здесь не ждут в переписке
           status: 'suggested',
           sourceText: u.text.slice(0, 600),
           permalink: u.link,
