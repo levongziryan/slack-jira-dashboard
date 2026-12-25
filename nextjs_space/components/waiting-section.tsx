@@ -5,6 +5,7 @@ import { BellRing, Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { displayChannel } from '@/lib/channel-label';
 import { copyText } from '@/lib/clipboard';
+import { setPromiseStatus as setStatus } from '@/lib/set-promise-status';
 import { promiseSource, SOURCE_CLASS, SOURCE_LABEL } from '@/lib/promise-source';
 import { reminderText, type WaitingGroup, type WaitingItem } from '@/lib/waiting';
 
@@ -12,15 +13,6 @@ interface Props { search: string; reloadToken?: number; onChange?: () => void }
 
 const btn = 'inline-flex items-center gap-1 rounded-lg border border-input bg-background px-2.5 py-2 text-xs transition hover:bg-muted sm:py-1.5';
 const ru = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
-
-async function setStatus(id: string, status: string) {
-  const res = await fetch(`/api/promises/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
-  });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? 'Не удалось сохранить');
-}
 
 /** Что обещали мне и мои вопросы без ответа: по людям, со сроками и готовым текстом напоминания. Сообщения сам дашборд не отправляет. */
 export function WaitingSection({ search, reloadToken, onChange }: Props) {

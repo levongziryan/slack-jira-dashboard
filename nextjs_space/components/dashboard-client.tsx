@@ -8,6 +8,7 @@ import { MentionsSection } from '@/components/mentions-section';
 import { SavedSection } from '@/components/saved-section';
 import { PromisesSection } from '@/components/promises-section';
 import { WaitingSection } from '@/components/waiting-section';
+import { HiddenSuggestions } from '@/components/hidden-suggestions';
 import { TrashSection } from '@/components/trash-section';
 import { JiraSection } from '@/components/jira-section';
 import { JiraReportSection } from '@/components/jira-report-section';
@@ -447,9 +448,10 @@ export function DashboardClient({ userName }: Props) {
         {!priorityAll && tab === 'active' && (
           <PromisesSection key="pa" reloadToken={refreshKey} status="active" search={search} channel={channel} to={person} priorityOnly={priorityOnly} overdueOnly={overdue} onStatusChange={refresh} />
         )}
-        {!priorityAll && tab === 'suggested' && (
+        {!priorityAll && tab === 'suggested' && (<>
           <PromisesSection key="ps" reloadToken={refreshKey} status="suggested" search={search} channel={channel} to={person} priorityOnly={priorityOnly} onStatusChange={refresh} />
-        )}
+          {!priorityOnly && <HiddenSuggestions key="ph" reloadToken={refreshKey} search={search} channel={channel} to={person} onChange={refresh} />}
+        </>)}
         {tab === 'waiting' && <WaitingSection key="pw" reloadToken={refreshKey} search={search} onChange={refresh} />}
         {!priorityAll && tab === 'completed' && (
           <PromisesSection key="pc" reloadToken={refreshKey} status="completed" search={search} channel={channel} to={person} priorityOnly={priorityOnly} onStatusChange={refresh} />

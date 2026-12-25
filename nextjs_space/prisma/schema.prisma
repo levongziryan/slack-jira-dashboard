@@ -174,6 +174,7 @@ model Promise {
   deleted    Boolean  @default(false)
   deletedAt  DateTime?
   ask          Boolean @default(false) // мой вопрос или просьба другому: жду ответа (lib/questions.ts)
+  restoredFrom String @default("") // held или answered: пользователь сам вернул скрытое предложение, правило ошиблось
   jiraKey      String @default("") // задача Jira: создана из обещания или указана вручную; пусто: ключ ищется в тексте
   completedAt DateTime? // ставит триггер в базе (миграция 0_init), из кода не задаётся
   createdAt  DateTime @default(now())

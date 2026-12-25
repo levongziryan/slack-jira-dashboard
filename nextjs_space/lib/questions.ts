@@ -1,7 +1,7 @@
 // Предложения, которые сначала придерживаются (статус held):
 // - мои вопросы и просьбы другим (Promise.ask): предлагаются, если за сутки не ответили;
 // - дела на сейчас, «сейчас гляну» (ask = false): если за 4 рабочих часа я больше не писал в том же треде или чате.
-// answered - ответили или, похоже, уже сделано, предлагать не нужно. Оба статуса в интерфейсе не видны.
+// answered - ответили или, похоже, уже сделано, предлагать не нужно. Оба статуса видны только в списке «Скрытое».
 // Дальше обычный путь: suggested, active и так далее. Здесь чистые функции, без сети и базы.
 import { workedSince, type Schedule } from '@/lib/schedule';
 
@@ -12,6 +12,12 @@ export const SOON_WAIT_HOURS = 4; // рабочих часов из распис
 // Сообщения подряд («сейчас гляну», «минут 10») ещё не значат, что дело сделано.
 export const SOON_GAP_MS = 2 * 60_000;
 export const HIDDEN_STATUSES = ['held', 'answered'];
+export const HIDDEN_DAYS = 14; // за сколько дней показывать «Скрытое»
+
+export function hiddenReason(p: { status: string; ask?: boolean }): string {
+  if (p.status === 'answered') return p.ask ? 'Похоже, вам уже ответили' : 'Похоже, вы это уже сделали';
+  return p.ask ? 'Предложим, если за сутки не ответят' : `Предложим через ${SOON_WAIT_HOURS} рабочих часа, если вы не вернётесь к этому раньше`;
+}
 
 export const firstStatus = (d: { ask: boolean; soon: boolean }) => (d.ask || d.soon ? 'held' : 'suggested');
 
