@@ -3,8 +3,9 @@ import { prisma } from '@/lib/prisma';
 import { getOwnerConnectorToken } from '@/lib/owner-connector';
 import { setSlackReaction } from '@/lib/slack-sync';
 import { promiseSource } from '@/lib/promise-source';
+import { HIDDEN_STATUSES } from '@/lib/questions';
 
-const STATUSES = ['suggested', 'active', 'completed', 'rejected'];
+const STATUSES = ['suggested', 'active', 'completed', 'rejected', 'hidden']; // hidden: отмена «Вернуть» из «Скрытого»
 const REASONS = ['', 'not_promise', 'not_relevant'];
 const TEXT_FIELDS = ['action', 'toWhom', 'condition', 'deadline', 'permalink', 'note', 'jiraKey'] as const;
 
@@ -23,6 +24,12 @@ export async function applyPromisePatch(uid: string, id: string, body: any) {
   const existing = await prisma.promise.findUnique({ where: key });
   if (!existing) return null;
 
+  // Отмена «Вернуть»: запись снова скрыта с прежним статусом. Уже разобранную не трогаем.
+  if (body.status === 'hidden') {
+    if (existing.status !== 'suggested' || !existing.restoredFrom) return { ...existing, slackSynced: null };
+    return { ...(await prisma.promise.update({ where: key, data: { status: existing.restoredFrom, restoredFrom: '' } })), slackSynced: null };
+  }
+
   const data: any = {};
   // Удаление в корзину и возврат Slack не касаются.
   if (body.deleted !== undefined) {
@@ -31,6 +38,8 @@ export async function applyPromisePatch(uid: string, id: string, body: any) {
   }
   if (body.status !== undefined) {
     data.status = body.status;
+    // «Вернуть» из «Скрытого»: отметка нужна для замера правил, createdAt - день предложения
+    if (HIDDEN_STATUSES.includes(existing.status)) { data.restoredFrom = existing.status; data.createdAt = new Date(); }
     // причина хранится только у отклонённых
     data.rejectReason = body.status === 'rejected' ? body.rejectReason ?? '' : '';
   }

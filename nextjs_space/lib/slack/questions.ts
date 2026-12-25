@@ -46,7 +46,7 @@ export async function releaseQuestions(ctx: SlackRefresh): Promise<{ suggested: 
     const answered = await isSettled(ctx, q);
     if (answered === null && !giveUp(q)) continue;
     const r = await settleQuestion(ctx.uid, q, answered === true, ctx.muteRules);
-    if (r !== 'muted') out[r]++;
+    if (r === 'suggested' || r === 'answered') out[r]++;
   }
   return out;
 }

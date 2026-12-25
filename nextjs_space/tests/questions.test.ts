@@ -1,7 +1,8 @@
 // Мои вопросы другим людям: что считается ответом, куда попадает вопрос и что о нём видно дальше.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answeredInChannel, answeredInTelegram, answeredInThread, continuedInSlack, continuedInTelegram, firstStatus, holdOver, waitedEnough, type TgMsg } from '@/lib/questions';
+import { answeredInChannel, answeredInTelegram, answeredInThread, continuedInSlack, continuedInTelegram, firstStatus, hiddenReason, holdOver, waitedEnough, type TgMsg } from '@/lib/questions';
+import { useFakePrisma } from './helpers/fake-prisma';
 import { parseSchedule } from '@/lib/schedule';
 import { groupWaiting, reminderText } from '@/lib/waiting';
 import { collectDigest, digestText } from '@/lib/digest';
@@ -85,6 +86,26 @@ test('«Жду»: напоминание цитирует вопрос', () => {
   assert.equal(reminderText([it('1', 'когда готово?')], '2026-12-24'), 'Привет! Напомню про мой вопрос «когда готово?»');
   assert.equal(reminderText([it('1', 'когда готово?'), it('2', 'кто идёт?')], '2026-12-24'), 'Привет! Напомню про мои вопросы:\n- когда готово?\n- кто идёт?');
   assert.match(reminderText([it('1', 'когда готово?'), it('2')], '2026-12-24'), /- мой вопрос «когда готово\?»\n- Жду ответа$/);
+});
+
+test('«Скрытое» объясняет, почему запись не предложена', () => {
+  const why = (status: string, ask: boolean) => hiddenReason({ status, ask });
+  assert.match(why('answered', true), /ответили/);
+  assert.match(why('answered', false), /сделали/);
+  assert.match(why('held', true), /за сутки/);
+  assert.match(why('held', false), /4 рабочих часа/);
+});
+
+test('пользователь вернул запись, пока шла проверка: его решение не перезаписывается', async () => {
+  const db = useFakePrisma();
+  const { settleQuestion } = await import('@/lib/held-questions');
+  const q = { id: 'S-1', ask: true, ts: '1.1', channelId: 'C1', threadTs: null, datetime: new Date(0), sourceText: '' };
+  db.promise.push({ userId: 'u', ...q, status: 'suggested' });
+  assert.equal(await settleQuestion('u', q, true, []), 'changed');
+  assert.equal(db.promise[0].status, 'suggested');
+  db.promise[0].status = 'held';
+  assert.equal(await settleQuestion('u', q, true, []), 'answered');
+  assert.equal(db.promise[0].status, 'answered');
 });
 
 test('дайджест и метрики: вопрос не моё обещание, придержанный не считается предложением', () => {

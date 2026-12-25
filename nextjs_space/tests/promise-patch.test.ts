@@ -49,11 +49,36 @@ test('Jira, Telegram и чужие записи: Slack не вызывается
   assert.deepEqual(slackCalls(), []);
 });
 
+test('«Вернуть» из скрытого: предложение с отметкой и новым днём, отмена скрывает снова', async () => {
+  const { applyPromisePatch } = await import('@/lib/promise-patch');
+  for (const status of ['held', 'answered']) {
+    resetDb(db);
+    add('S-1', { status, createdAt: new Date(0) });
+    await applyPromisePatch('u', 'S-1', { status: 'suggested' });
+    assert.deepEqual([db.promise[0].status, db.promise[0].restoredFrom], ['suggested', status]);
+    assert.ok(db.promise[0].createdAt.getTime() > Date.now() - 60_000);
+    await applyPromisePatch('u', 'S-1', { status: 'hidden' });
+    assert.deepEqual([db.promise[0].status, db.promise[0].restoredFrom], [status, '']);
+  }
+  assert.deepEqual(slackCalls(), []);
+});
+
+test('отмена «Вернуть» не скрывает разобранное и обычные предложения', async () => {
+  const { applyPromisePatch } = await import('@/lib/promise-patch');
+  add('S-1', { status: 'answered' }); add('S-2');
+  await applyPromisePatch('u', 'S-1', { status: 'suggested' });
+  await applyPromisePatch('u', 'S-1', { status: 'active' });
+  assert.equal((await applyPromisePatch('u', 'S-1', { status: 'hidden' }))?.status, 'active');
+  assert.equal(db.promise[0].restoredFrom, 'answered'); // отметка для замера остаётся
+  assert.equal((await applyPromisePatch('u', 'S-2', { status: 'hidden' }))?.status, 'suggested');
+});
+
 test('неверные данные отклоняются до записи', async () => {
   const { patchError } = await import('@/lib/promise-patch');
   assert.equal(patchError({ status: 'active', deadline: '2026-12-31' }), null);
   assert.equal(patchError({ deadline: '' }), null);
   assert.ok(patchError({ status: 'done' }));
+  assert.ok(patchError({ status: 'held' })); // служебные статусы снаружи не ставятся
   assert.ok(patchError({ rejectReason: 'rule' }));
   assert.ok(patchError({ deadline: 'завтра' }));
 });
